@@ -156,6 +156,17 @@ def test_how_long_a_series_runs(said, read):
     ("renew the car insurance before the end of january", "renew the car insurance before january 31"),      # due on the 16th
     ("yoga every monday until the end of january", "yoga every monday until the end of january"),
     ("add a two day conference starting january 30", "add a conference from January 30 to January 31"),      # one hour
+    ("flight home january 15 lands at 11pm", "flight home january 15 at 11pm"),                    # 15:00 to 23:00 on the 1st
+    ("squash tuesday 19:30 90 minutes", "squash tuesday 19:30 for 90 minutes"),                   # an hour
+    ("mail it at 6:30pm 4 hours in advance", "mail it at 6:30pm 4 hours in advance"),
+    ("gym at 6pm 2 hours after lunch", "gym at 6pm 2 hours after lunch"),
+    ("what time do i need to leave for the dentist", "when is the dentist"),                      # the whole day was listed
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said", ["the slides are done", "the dishes are all done", "mark the slides as done"])
+def test_done_that_says_what_is_finished_stays(said):
+    from assistant.engine.ingest.repair import strip_stop_keyword
+    assert strip_stop_keyword(said) == said

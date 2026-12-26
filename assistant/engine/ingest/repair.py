@@ -41,7 +41,7 @@ _BUILTIN_STOP_PATTERNS = [
     # 53 transcripts end in "done", all after one of these four words and
     # every one of them a completion; real speech ends in "done" 0 times in
     # 4,199, because it is peeled at recording time as well.
-    r"(?<!\bas\s)(?<!\bnot\s)(?<!\bis\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b",
+    r"(?<!\bas\s)(?<!\bnot\s)(?<!\bis\s)(?<!\bare\s)(?<!\ball\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b",
     r"\bstop\b",
     r"\bsubmit\b",
     r"\bconfirm\b",
@@ -103,6 +103,12 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*remind\s+me\s+((?:on\s+(?:my|the)\s+way\s+(?:home|to\s+work|back)|when\s+i(?:'m|\s+am|\s+get)\s+(?:home|to\s+work|back|at\s+work)))\s*,?\s+to\s+(\S.*?)[\s.!]*$", re.I), r"remind me to \2 \1"),
     # "delete physio and delete yoga": one verb for both, as "delete physio and yoga" is read
     (re.compile(r"^(\s*(?:please\s+)?(delete|cancel|remove)\s+(?!.*\b(?:day|today|tonight|tomorrow|week|\w+day|list|from|at|on)\b)\S+(?:\s+\S+){0,3}?)\s*,?\s+and\s+(?:then\s+)?\2\s+(?=\S+(?:\s+\S+){0,3}[\s.!]*$)", re.I), r"\1 and "),
+    # "january 15 lands at 11pm" was read as from 15:00 to 23:00, on the 1st
+    (re.compile(r"\b((?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives)\s+at\s+(?=\d)", re.I), r"\1 at "),
+    # "tuesday 19:30 90 minutes" lasted an hour
+    (re.compile(r"\b(\d{1,2}:\d\d(?:\s?[ap]m)?|\d{1,2}\s?[ap]m)\s+((?:\d{1,3}|an|one|two|three|half\s+an)\s+(?:minutes|mins|hours?|hrs?))(?=\s*(?:$|[,.;]|with\b|at\b|on\b|in\b(?!\s+advance)))", re.I), r"\1 for \2"),
+    # the journey is not known, the hour it starts is; this listed the whole day
+    (re.compile(r"^\s*(?:what\s+time|when)\s+(?:do|should|must)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?(?:leave|set\s+off|head\s+out)\s+for\s+(?=(?:the|my|our)\s+\S)", re.I), "when is "),
     # the arrival is the end: "flight at 6:40am landing 11:05" ended after an hour (2026-12-26)
     (re.compile(r"\b(?:at\s+|from\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I), r"from \1 to \2"),
     (re.compile(r"^\s*(train|bus|ferry)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
