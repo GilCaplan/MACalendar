@@ -348,6 +348,35 @@ def test_a_question_never_mutates(action):
     assert [f.rule for f in st.fixes] == ["question_mutates_nothing"]
 
 
+@pytest.mark.parametrize("text, kept", [
+    ("take the car off the road in january", False),          # deleted "Car service"
+    ("the dentist on monday", False),
+    ("take the dentist off my calendar", True), ("take the dentist out of the calendar", True), ("take the dentist off", True),
+    ("i don't need the dentist anymore", True), ("get rid of the dentist", True)])
+def test_a_delete_needs_words_that_take_away(text, kept):
+    item, _ = _mutate(text, action="delete_event")
+    assert (item.intent is not None) == kept
+
+
+def test_a_second_reading_keeps_the_day_said(monkeypatch):
+    """"Remove the splinter tomorrow" came back as a to-do with no day (2026-12-26)."""
+    import assistant.engine as engine
+    from assistant.actions.todo.intent import CreateTodoIntent
+
+    class Parser:
+        last_llm_ms = 0
+
+        def parse(self, _text):
+            return [("create_todo", CreateTodoIntent(titles=["remove the splinter"], list_name="today"))]
+    monkeypatch.setattr(engine, "_has_candidates", lambda _i: True)
+    monkeypatch.setattr(engine._llm, "get_parser", lambda _c: Parser())
+    item, st = _mutate("remove the splinter tomorrow", action="delete_event")
+    item.slots["assumed_pm"] = 8
+    _action, intent = engine._recheck_not_found(st, None, item)
+    tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+    assert (str(intent.due_date), intent.list_name, "assumed_pm" in item.slots) == (tomorrow, "general", False)
+
+
 def test_a_question_word_opener_counts_even_without_the_mark():
     """Speech has no punctuation — Whisper drops the question mark constantly."""
     item, _ = _mutate("is my dentist appointment still on")

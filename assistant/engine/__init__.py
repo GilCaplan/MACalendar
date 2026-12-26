@@ -1513,7 +1513,18 @@ def _recheck_not_found(state: EngineState, cfg, item) -> tuple | None:
         if state.trace:
             state.trace.step(LLM, "LLM",
                              f"Re-read it as {candidates[0][0].replace('_', ' ')}")
-        return candidates[0]
+        action, intent = candidates[0]
+        item.slots.pop("assumed_pm", None)       # the first reading's hour, not this one's
+        if action == "create_todo":
+            # nothing checks this reading's day: "remove the splinter tomorrow" had none,
+            # "... by the end of the month" was due a month late (2026-12-26)
+            from assistant import clock
+            from assistant.engine.decompose_validate.resolve import resolve_date
+            from assistant.intent.rule_parser import named_other_list, todo_list_for
+            intent.due_date = resolve_date(state.text, clock.today()) or intent.due_date
+            if not named_other_list(state.text):
+                intent.list_name = todo_list_for(state.text, intent.due_date, clock.today())
+        return action, intent
     if candidates and state.trace:
         state.trace.step(LLM, "LLM", "Agrees — the target really is missing", ok=False)
     return None

@@ -590,6 +590,14 @@ _NOT_TOLD = re.compile(
     r"|^\s*(?:is|are)\s+(?:[^\s,.;]+\s+){1,6}?(?:cancell?|delet|remov|mov|postpon|reschedul)ed\b", re.I)
 
 
+#: what taking something off the calendar or a list is said with. "Take the car off the
+#: road" is none of it: that took "Car service" away (2026-12-26). In all 459 TRAIN deletes.
+_TAKES_AWAY = re.compile(
+    r"\b(?:cancel|call(?:ed|ing)?\s+off|delet|remov|era[sz]|earse|clear|drop|scrap|scratch|nix|trash|ditch|wipe|rid\s+of|throw|toss|skip|cross|strike|discard|kill|undo|lose|no\s+longer|anymore"
+    r"|not\s+(?:happening|going|doing)|forget|never\s*mind|don['\u2019]?t\s+need|(?:won|can)['\u2019]?t|called\s+off|is\s+off)"
+    r"|\btak(?:e|ing)\b.*\b(?:off|out)\b(?!\s+(?:of\s+)?(?:the|my)\s+(?!(?:\w+[\s-]+){0,3}?(?:calendar|calender|calander|diary|agenda|schedule|list|to-?\s?dos?|tasks?|plans?|week|day)\b))", re.I)
+
+
 def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
     """A change needs to be TOLD. "Don't cancel yoga", "did I cancel yoga" and
     "I might cancel yoga" each deleted it: the verb was read and the words
@@ -598,7 +606,12 @@ def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
     text = (state.text if only else item.text) or ""
     m = _NOT_TOLD.search(text)
     if not m:
-        return False
+        if not action.startswith("delete_") or text.rstrip().endswith("?") or _QUESTION_START.match(text) \
+                or _TAKES_AWAY.search(f"{state.raw_text} {state.text} {item.text}"):
+            return False
+        state.add_fix("validate", "only_when_told", action, "", note="nothing in the words takes anything away")
+        item.intent, item.blocked = None, "nothing in it says to delete anything"
+        return True
     rest = re.split(r"[,.;?!]|\b(?:but|just|instead|and|so)\b", text[m.end():], maxsplit=1)
     if len(rest) > 1 and _mutates(rest[1]):
         return False
