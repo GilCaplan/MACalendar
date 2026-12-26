@@ -163,8 +163,12 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
             return got if got[0] != got[1] or "week" not in words else at(0, 6)
     if "weekend after next" in q:
         return None                                      # which one is not agreed on: the model's days are kept
-    if re.search(r"\bweekend\b", q):
-        return day_range.weekend(today)
+    if day_range._WHICH_WEEK.search(q):                 # "the first week of january" was the whole month
+        return day_range._in_a_month(q, today)
+    if m := re.search(r"\b(?:(next|last|past) )?weekend\b", q):         # "next weekend" was this one (2026-12-26)
+        friday = today + (4 - today.weekday() if today.weekday() < 6 else 5) * one
+        return (friday + 7 * one, friday + 8 * one) if m[1] == "next" and today.weekday() < 6 else \
+            (friday, friday + one) if m[1] == "next" else (friday - 7 * one, friday - 6 * one) if m[1] else day_range.weekend(today)
     if m := re.search(r"\b(this|next|last) month\b", q):
         first = today.replace(day=1)
         for _ in range({"this": 0, "next": 1, "last": 1}[m[1]]):
@@ -231,7 +235,7 @@ _SMALL = re.compile(r"(?:(?:ok(?:ay)?|great|cool|nice|perfect|thanks?(?: you)?(?
 #: a clause that asks for something to be made or moved; deleting is left to the model and the engine,
 #: never offered from words alone (a guess at what to delete is the one guess not allowed)
 _CHANGE = re.compile(r"^(?:(?:please|pls|also|and|then|can you|could you|would you|will you)[\s,]+)*"
-                     r"((?:add|put|book|schedule|create|set up|plan|remind me|move|reschedule|push)\b.+)$", re.I)
+                     r"((?:add|put|book|schedule|create|set up|plan(?! (?:my|the|our) (?:\w+day|day|week|weekend|month|morning|afternoon|evening)\b)|remind me|move|reschedule|push)\b.+)$", re.I)
 _SPLIT = re.compile(r"([?!;\n]+|\.(?:\s+|$)|,?\s+\b(?:also|and also|and then)\b\s+)", re.I)
 _REQUEST = re.compile(r"(?:(?:also|and|then)[\s,]+)*(?:please|pls|can|could|would|will)\b", re.I)
 #: these ask for a change whatever follows; "plan", "put", "book" and "schedule" have other uses

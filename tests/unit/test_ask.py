@@ -1781,3 +1781,53 @@ def test_a_list_taken_out_leaves_no_line_that_points_at_it():
     promised = "On Monday you have the following events:\n\nYou are free after 14:00."
     assert in_a_sentence(promised, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."
     assert in_a_sentence(text, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."
+
+
+def test_the_most_important_are_by_priority_and_as_many_as_asked():
+    from assistant.features.ask import cards
+    rows = [{"title": "Plants", "priority": "low", "due": "2031-03-01"}, {"title": "Visa", "priority": "high", "due": "2031-03-09"},
+            {"title": "Rent", "priority": "high", "due": "2031-03-04"}, {"title": "Gift", "priority": "medium"}]
+    named = lambda q: [r["title"] for r in cards._due(rows, q, TODAY)]
+    assert named("What are my two most important tasks?") == ["Rent", "Visa"]
+    assert named("what's my most important task") == ["Rent"]
+    assert named("what are my most important to-dos") == ["Rent", "Visa", "Gift"]
+    assert len(named("what are my tasks")) == 4
+
+
+@pytest.mark.parametrize("q, right", [
+    ("how many events do I have next week?", True), ("\u05db\u05de\u05d4 \u05d0\u05d9\u05e8\u05d5\u05e2\u05d9\u05dd \u05d9\u05e9 \u05dc\u05d9 \u05d1\u05e9\u05d1\u05d5\u05e2 \u05d4\u05d1\u05d0?", True),
+    ("how many events do I have with Maya next week?", False), ("what's on next week?", False)])
+def test_the_number_of_events_is_the_lists(q, right):
+    from assistant.features.ask import cards
+    row = lambda n: {"title": f"E{n}", "at": "10:00", "to": "11:00"}
+    card = {"kind": "events", "count": "9 events", "span": "", "left": 0, "groups": [{"title": "Mon", "tags": [], "rows": [row(n) for n in range(9)]}]}
+    said = cards.counted("You have 7 events: E1 and more.", card, q)
+    assert said.startswith("9 events") is right
+    assert cards.counted("You have 9 events.", card, q) == "You have 9 events."
+
+
+def test_a_long_holiday_says_which_day_is_its_last(db):
+    said = [x for x in tools.asked_also(db, ALL, "when does Hanukkah end?", TODAY, []) if x.startswith("- the next ")]
+    assert said[0].startswith("- the next Chanuka: from the evening of ") and said[0].endswith(", its last day")
+
+
+@pytest.mark.parametrize("q, today, first, last", [
+    ("next weekend", "2026-12-26", "2027-01-01", "2027-01-02"), ("next weekend", "2026-12-22", "2027-01-01", "2027-01-02"),
+    ("next weekend", "2026-12-27", "2027-01-01", "2027-01-02"), ("this weekend", "2026-12-22", "2026-12-25", "2026-12-26"),
+    ("last weekend", "2026-12-27", "2026-12-25", "2026-12-26"), ("last weekend", "2026-12-26", "2026-12-18", "2026-12-19"),
+    ("the first weekend of january", "2026-12-26", "2027-01-01", "2027-01-02"), ("the last weekend of january", "2026-12-26", "2027-01-29", "2027-01-30"),
+    ("the first week of january", "2026-12-26", "2027-01-01", "2027-01-07")])
+def test_which_weekend_and_which_week(q, today, first, last):
+    day = dt.date.fromisoformat
+    assert question.days_in(f"what do I have {q}?", day(today)) == (day(first), day(last))
+
+
+def test_an_event_is_found_by_who_is_coming(db):
+    day = TODAY.isoformat()
+    made = db.create_event_from_dict({"title": "Zorb kickoff", "date": day, "start_time": "10:00", "end_time": "11:00", "attendees": "Quill Farrow"})
+    try:
+        rows = tools.run(db, "events", {"query": "Quill", "from": day, "to": day}, ALL, TODAY)["rows"]
+        assert [r["title"] for r in rows] == ["Zorb kickoff"]
+        assert [r["title"] for r in tools.about([*rows, {"title": "Lunch"}], "which meetings with Quill?")] == ["Zorb kickoff"]
+    finally:
+        db.delete_event(made)

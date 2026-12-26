@@ -178,7 +178,7 @@ def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]
         rows = _tools.run(db, "free_time" if kind == "free" else "events", {"from": a, "to": b}, tabs, today).get("rows") or []
         if kind == "events":
             about = [str(x["query"]) for _n, x, _g in look if x.get("query")]
-            rows = [r for r in rows if any(q.lower() in r["title"].lower() for q in about)] or _tools.about(rows, question)
+            rows = [r for r in rows if any(q.lower() in _tools.who(r) for q in about)] or _tools.about(rows, question)
         if rows:
             return made(kind, rows, _days(a, b), today, db)
     for name, _args, got in look:
@@ -214,6 +214,9 @@ def of_pick(got: dict, pick: dict, today: _dt.date, db=None) -> dict:
 def _due(rows: list[dict], question: str, today: _dt.date) -> list[dict]:
     """Asked what is overdue or due then, only those; the rest only when there are none."""
     q, named = question.lower(), _tools.days_in(question, today)
+    if _tools.MATTERS.search(q):
+        n = re.search(r"\b(one|two|three|four|five|\d)\b(?=\s+most|\s+top|\s+highest)|\bmost\s+\w+\s+(?:task|to-?do|thing)\b", q)
+        return _tools.by_weight(rows)[:3 if not n else int(n[1]) if (n[1] or "").isdigit() else {"two": 2, "three": 3, "four": 4, "five": 5}.get(n[1], 1)]
     if re.search(r"\boverdue\b|\blate\b", q):
         return [r for r in rows if "overdue" in r.get("when", "")]
     if named and re.search(r"\bdue\b|\bdeadline", q):
@@ -242,6 +245,19 @@ def said(asked: dict | None, card: dict | None) -> str:
     if card["kind"] == "events" and len(card["groups"]) > 1 and len(most["rows"]) > 1:
         out += f" The fullest day is {most['title']}, with {len(most['rows'])}."
     return out
+
+
+#: how many there are in all, in either language: nothing that names only some of them
+_HOW_MANY = re.compile(r"^\W*(?:how\s+many\s+(?:events|things)\s+(?:do\s+i\s+have|are\s+there|have\s+i\s+got)\b(?!.*\b(?:with|about|at|called)\b)"
+                       r"|\u05db\u05de\u05d4 (?:\u05d0\u05d9\u05e8\u05d5\u05e2\u05d9\u05dd|\u05d3\u05d1\u05e8\u05d9\u05dd) \u05d9\u05e9 \u05dc\u05d9(?: \u05d1\S+){0,2}(?: \u05d4\u05d1\u05d0)?\W*$)", re.I)
+
+
+def counted(text: str, card: dict | None, question: str) -> str:
+    """The number of events is the list's: a model said 7 above a list of 9 (2026-12-26)."""
+    if not card or card["kind"] != "events" or not _HOW_MANY.search(question):
+        return text
+    told = re.search(r"\b(\d+)\s+(?:\w+\s+)?events?\b", text)
+    return said(None, card) if told and told[1] != card["count"].split()[0] else text
 
 
 def in_a_sentence(text: str, card: dict | None) -> str:

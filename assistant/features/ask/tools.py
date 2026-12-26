@@ -112,7 +112,7 @@ def _event_rows(db, start, end, query: str, whole: bool = True) -> list[dict]:
     notes kept short, for many rows at once."""
     rows = []
     for e in db.get_events_between(start, end):
-        hay = " ".join(str(e.get(k) or "") for k in ("title", "location", "description")).lower()
+        hay = " ".join(str(e.get(k) or "") for k in ("title", "location", "description", "attendees")).lower()
         if query and query not in hay:
             continue
         row = {"id": e["id"], "title": named(e["title"]), "date": e["date"], "day": _weekday(e["date"]),
@@ -638,6 +638,9 @@ def day_info(db, args: dict, today) -> dict:
     rows = [{"date": h.gregorian_end.isoformat(), "day": _weekday(h.gregorian_end.isoformat()),
              "what": h.name_en, "from_the_evening_of": h.gregorian_erev_start.isoformat()}
             for h in hebrew_calendar.enumerate_holidays(start, end)]
+    for r in rows:                                   # its last day was told as the day it starts, and another week added
+        if (n := (_dt.date.fromisoformat(r["date"]) - _dt.date.fromisoformat(r["from_the_evening_of"])).days) > 1:
+            r["days"] = n
     # both ends of a Shabbat, or the start of one was told with the end of another:
     # "starts Friday 1 January and ends Saturday 26 December" (2026-12-26)
     day, last = start - _dt.timedelta(days=start.weekday() == 5), end + _dt.timedelta(days=end.weekday() == 4)
@@ -672,7 +675,12 @@ def shorthand(text: str) -> dict[str, str]:
 def about(rows: list[dict], question: str) -> list[dict]:
     """Of these rows, the ones the question names; all of them when it names none."""
     words = _names(question)
-    return [r for r in rows if any(re.search(rf"\b{re.escape(w)}", r["title"].lower()) for w in words)] or rows
+    return [r for r in rows if any(re.search(rf"\b{re.escape(w)}", who(r)) for w in words)] or rows
+
+
+def who(r: dict) -> str:
+    """A row's name and the people in it: "which meetings with Tomas" left out the one he only attends."""
+    return f"{r['title']} {r.get('with') or ''}".lower()
 
 
 def named_in(db, question: str, today) -> list[str]:
@@ -960,7 +968,8 @@ class Also(NamedTuple):
 
 ALSO = (
     Also("calendar", "Holidays, fasts, and when Shabbat starts and ends", day_info, lambda t: (0, 34),
-         lambda r: f"{_dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""),
+         lambda r: f"{r['what']}: from the evening of {_dated(r, 'from_the_evening_of')} to {_dated(r)}, its last day" if r.get("days") else
+         f"{_dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""),
          r"candles?|shabb(?:at|os|es)|havdal\w*|holidays?|fast(?:s|ing| day)?|yom tov|chag|purim|pesach|passover|c?hann?ukk?ah?|sukk?ot|"
          r"rosh hashan\w*|(?:yom )?kippur|shavuo[ts]|tisha b.?av|lag b.?a?.?omer|tu b.?(?:shvat|av)|simchat torah"),
     Also("tasks", "To-dos finished", finished, lambda t: (-30, 0), lambda r: f"{r['title']}, finished {_dated(r, 'finished')}",
@@ -983,7 +992,7 @@ def _holiday(db, question: str, today) -> list[str]:
     weeks, and "when is Purim" was answered with "ask a calendar" (2026-12-26)."""
     named = [name for words, name in _HOLIDAYS.items() if re.search(rf"\b(?:{words})\b", question, re.I)]
     rows = day_info(db, {"from": today.isoformat(), "to": (today + _dt.timedelta(days=400)).isoformat()}, today)["rows"] if named else []
-    return [f"- the next {n}: {ALSO[0].line(r)}" for n in named if (r := next((r for r in rows if r["what"] == n), None))]
+    return [f"- the next {n}: {ALSO[0].line(r).removeprefix(n + ': ')}" for n in named if (r := next((r for r in rows if r["what"] == n), None))]
 
 
 def _asks_about(db, a: Also, question: str) -> bool:
@@ -1036,11 +1045,23 @@ def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
         else:
             out.append(f"If they mean {TABS[a.tab]}: that is switched off in MAChatbot's settings, so you have none of it. Say that, "
                        "and that it can be switched on there. Never work it out from events.")
-    if re.search(r"\b(?:do|start|tackle|begin)(?: with| on)? first\b|\bstart with\b|\bmost urgent\b|\bpriorit", question, re.I) \
+    if MATTERS.search(question) and tabs.get("tasks", True):
+        out += _rows_said("To-dos, the most important at the top", by_weight(todos(db, {}, today)["rows"]), lambda r: f"{r['title']}, {r.get('priority') or 'no'} priority" + (f", due {r['due']}, {r['when']}" if r.get("due") else ""))
+    elif re.search(r"\b(?:do|start|tackle|begin)(?: with| on)? first\b|\bstart with\b|\bmost urgent\b|\bpriorit", question, re.I) \
             and tabs.get("tasks", True):
         rows = [r for r in todos(db, {}, today)["rows"] if r.get("due")]
         out += _rows_said("To-dos with a due date, the first one to do at the top", rows, lambda r: f"{r['title']}, due {r['due']}, {r['when']}")
     return out
+
+
+#: "my three most important tasks" got the count and the first three by date (2026-12-26)
+MATTERS = re.compile(r"\b(?:most\s+(?:important|pressing)|(?:highest|top)\s+priorit(?:y|ies))\b", re.I)
+
+
+def by_weight(rows: list[dict]) -> list[dict]:
+    """High priority first, then what is due soonest."""
+    rank = {"high": 0, "medium": 1, "low": 2}
+    return sorted(rows, key=lambda r: (rank.get(str(r.get("priority") or "").lower(), 3), str(r.get("due") or "9999")))
 
 
 def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") -> str:

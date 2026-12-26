@@ -355,7 +355,7 @@ def _done(store, db, tid: int, s: dict, doing: Progress, text: str, found: list,
     except Exception:  # noqa: BLE001 - an answer without its list is still an answer
         log.warning("no list for an answer", exc_info=True)
         card = None
-    text = _cards.in_a_sentence(text, card)
+    text = _cards.counted(_cards.in_a_sentence(text, card), card, asked_in)
     text = _cards.days_in_words(text or _cards.said(asked, card), now.date())
     text = _cards.as_written(text, [*_tongue.names_in(found, card), *read])
     text = _cards.tidy(text, card) or "I couldn't put an answer together. Try asking another way."
