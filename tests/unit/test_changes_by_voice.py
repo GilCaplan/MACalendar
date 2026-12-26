@@ -524,3 +524,24 @@ def test_a_to_do_is_asked_for_by_its_day(tasks):
 def test_minutes_said_in_words(say, fresh_calendar, words, title, at):
     say(words)
     assert _at(fresh_calendar, title) == [at] and fresh_calendar.search_events(title)[0]["title"] == title
+
+
+@pytest.mark.parametrize("words, date", [                      # said on friday 25 december
+    ("yoga a week from tomorrow at 5pm", "2027-01-02"),         # the 1st
+    ("yoga a week from monday at 5pm", "2027-01-04"),           # today
+    ("yoga monday week at 5pm", "2027-01-04"),                  # the 28th, called "yoga week"
+    ("yoga a week on tuesday at 5pm", "2027-01-05"),
+    ("yoga a fortnight today at 5pm", "2027-01-08"),            # today
+    ("yoga in a fortnight at 5pm", "2027-01-08"),
+    ("pop yoga in the diary on monday at 5pm", "2026-12-28")])  # called "pop yoga"
+def test_a_day_counted_in_weeks(say, fresh_calendar, words, date):
+    if "Want me" in (said := say(words)):         # weeks away: asked first, with the day
+        assert dt.date.fromisoformat(date).strftime("%b %-d, %Y") in said and "“yoga”" in said
+    else:
+        assert [(e["title"], e["date"]) for e in fresh_calendar.search_events("yoga")] == [("yoga", date)]
+
+
+def test_twice_a_week_on_a_day_is_no_date():
+    from assistant.engine.ingest.repair import repair_command_frames
+    for words in ("yoga twice a week on friday", "swim every two weeks on monday at 5pm", "add this week on tuesday", "yoga every monday week by week"):
+        assert repair_command_frames(words) == words

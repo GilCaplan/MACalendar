@@ -294,6 +294,35 @@ def repair_day_words(text: str) -> str:
     return re.sub(r"[A-Za-z]+(?!['\u2019\w])", fix, text)
 
 
+_ONE_DAY = r"(?P<{0}>(?:(?:next|this)\s+)?(?:today|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day))"
+#: "a week from monday", "a fortnight today", "monday week". "Twice a week on friday" is a repeat
+_WEEKS_ON = re.compile(
+    r"(?P<on>\b(?:on|for|to|by|until|before|from|of|till)\s+)?(?:(?<!every )(?<!each )(?<!next )(?<!last )(?<!once )(?<!twice )(?<!times )(?<!days )(?<!day )(?<!hours )"
+    r"\b(?P<n>a|one|two|three|four)\s+(?P<unit>week|fortnight)s?\s+(?:(?:from|on|after)\s+(?!today\b)(?=\S)|(?=to(?:day|morrow)\b))"
+    + _ONE_DAY.format("a") + r"\b(?!\s+at\s+work)"
+    r"|(?<!every )(?<!each )\b" + _ONE_DAY.format("b") + r"\s+week\b(?=\s*(?:$|[,.;!?]|(?:at|from|for|with|then|and|instead|half|quarter|please|\d)\b|\d)))", re.I)
+
+
+def _weeks_on(text: str) -> str:
+    """The day itself, which every reader knows: "a week from monday" was booked
+    today, and "monday week" on the monday before it (2026-12-26)."""
+    if not _WEEKS_ON.search(text := re.sub(r"\bin\s+a\s+fortnight\b", "in two weeks", text, flags=re.I)):
+        return text
+    import datetime as dt
+
+    from assistant import clock
+    from assistant.engine.decompose_validate.resolve import resolve_date
+
+    def day(m) -> str:
+        first = resolve_date(m["a"] or m["b"], clock.today())
+        weeks = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4}[(m["n"] or "a").lower()] * (2 if (m["unit"] or "").lower() == "fortnight" else 1)
+        if not first:
+            return m[0]
+        on = dt.date.fromisoformat(first) + dt.timedelta(weeks=weeks)
+        return f"{m['on'] or 'on '}{on:%B} {on.day}"
+    return _WEEKS_ON.sub(day, text)
+
+
 def repair_command_frames(text: str) -> str:
     """Put a misheard command frame back. Generic, deterministic, no vocabulary."""
     out = text or ""
@@ -308,7 +337,10 @@ def repair_command_frames(text: str) -> str:
     if m := _BLOCKED.match(out):
         hours = {"morning": "from 9am to 12pm", "afternoon": "from 12pm to 6pm", "evening": "from 6pm to 10pm", "": "all day"}[(m["part"] or "").lower()]
         out = f"add blocked time {m['day']} {hours}"
-    return _told_done(_say_from(_spell_days_out(_days_but(repair_day_words(out)))))
+    # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
+    out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
+                 lambda m: f"{m[1] or ''}put ", out, flags=re.I)
+    return _told_done(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:
