@@ -208,16 +208,18 @@ def test_bare_schedule_two_events(parser):
 
 
 def test_bare_schedule_then_delete(parser):
-    """'Schedule gym ... and delete yesterday's meeting' — cross-domain
-    create+delete, no articles, both actions captured.
+    """'Schedule gym ... and delete yesterday's dentist' — cross-domain
+    create+delete, no articles, both actions captured. The day is when it was,
+    as Ingest words it, never part of the name.
     """
+    from assistant.engine.ingest.repair import repair_command_frames
     result = parser.analyze(
-        "schedule gym tomorrow at 7am and delete yesterday's meeting",
+        repair_command_frames("schedule gym tomorrow at 7am and delete yesterday's dentist"),
         current_view="month",
     )
     action_names = [name for name, _ in result.intents]
     assert "create_event" in action_names
-    assert "delete_event" in action_names
+    assert dict(result.intents)["delete_event"].match_title == "dentist"
 
 
 # ---------------------------------------------------------------------------

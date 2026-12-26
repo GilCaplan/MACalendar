@@ -224,8 +224,6 @@ def run_objects(state: EngineState, cfg) -> EngineState:
     today = _clock.today()
     fixes_before = len(state.fixes)
 
-    rel = _target.relative_dates(transcript)
-
     pairs = [(it, it.action, it.intent) for it in state.items if it.intent is not None]
     # `n_events` is all that survives of v1's counters — `_rule_junk_event_drop`
     # needs to know how many events there are. `n_todos`, `orig_event_dates`,
@@ -238,9 +236,11 @@ def run_objects(state: EngineState, cfg) -> EngineState:
         if action in ("update_event", "update_todo"):
             _obj._rule_moved_to_the_coming_one(state, item, intent, _clock.now())
         if action in ("update_event", "delete_event"):
-            _target._rule_anaphor_guard(state, intent, tl, rel, action)
+            # one change of several is about its own words, not the sentence's
+            own = transcript if len(pairs) == 1 else item.source or item.spoken()
+            _target._rule_anaphor_guard(state, intent, own.lower(), _target.relative_dates(own), action)
             if action == "update_event":
-                _target._rule_move_time_fill(state, intent, transcript)
+                _target._rule_move_time_fill(state, intent, own)
             continue
         if action == "create_event":
             _target._rule_create_from_remove_guard(state, item, intent)

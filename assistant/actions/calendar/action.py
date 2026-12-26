@@ -8,6 +8,7 @@ from assistant import clock as _clock  # the moment the command was SAID
 from assistant.actions import register
 from assistant.actions.base import BaseAction, BaseIntent
 from assistant.actions.calendar.intent import CalendarIntent, DeleteEventIntent, QueryScheduleIntent, UpdateEventIntent
+from assistant.common.naming import mostly_named
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 
@@ -415,7 +416,9 @@ class QueryScheduleAction(BaseAction):
         if not last and intent.at:
             return questions.at_an_hour(events, intent, day_label)
         if intent.about == "gaps":
-            return questions.gaps(events, target_date, last or target_date, day_label, intent.minutes or (60 if last else 30))
+            return questions.gaps(events, target_date, last or target_date, day_label, intent.minutes or (60 if last else 30), intent.part)
+        if intent.about == "busiest" and last:
+            return questions.busiest(events, target_date, last, day_label)
         if not last and intent.about in ("starts", "ends"):
             return questions.edge_of_day(events, intent.about, day_label)
         if intent.about == "rest" and target_date == today and not last:
@@ -509,6 +512,11 @@ _GENERIC_TITLE_WORDS = frozenset({
     "week", "weekend", "noon", "midnight",
 })
 
+#: These could be any event; the other kinds could not: "tomorrow's standup" moved the
+#: one thing that was on tomorrow, a packing hour (2026-12-26).
+_ANY_KIND = frozenset({"event", "appointment", "meeting", "activity", "calendar", "agenda", "schedule", "session"})
+_KIND_WORDS = frozenset({"meeting", "appointment", "session", "sync", "call", "standup", "interview", "class", "lecture", "conference", "seminar", "webinar"})
+
 
 #: past the end of any series
 _FOR_GOOD = "9999-12-31"
@@ -590,8 +598,8 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     # evening", read as 16:00, deleted the piano lesson).
     def _by_when() -> dict | None:
         rows = db.find_events_at(match_date or "", match_start_time or "")
-        if match_date:
-            return rows[0] if rows else None
+        if match_date:          # two different ones that day are not an answer either
+            return rows[0] if len({r["title"] for r in rows}) == 1 else None
         rows = sorted((r for r in rows if r["date"] >= _clock.today().isoformat()),
                       key=lambda r: r["date"])
         on_the_day = [r for r in rows if r["date"] == rows[0]["date"]]
@@ -614,10 +622,8 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         else:
             return None
 
-    if context_memory.meant and context_memory.meant[0] == "event":
-        row = db.get_event(context_memory.meant[1])
-        if context_memory.is_meant("event", row, match_title):
-            return row
+    if row := context_memory.meant_row("event", match_title, db.get_event):
+        return row
 
     today = _clock.today().isoformat()
 
@@ -663,6 +669,11 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         if not re.fullmatch(r"\d{1,4}(?::\d{2})?(?:am|pm)?", w)
     }
     if not meaningful_words and (match_date or match_start_time):
+        kinds = needle_words & _KIND_WORDS
+        if match_date and not match_start_time and kinds:
+            of_it = [r for r in db.find_events_at(match_date) if kinds & set(re.findall(r"\w+", r["title"].lower()))]
+            if of_it or kinds - _ANY_KIND:
+                return of_it[0] if len({_norm(r["title"]) for r in of_it}) == 1 else None
         return _by_when()
 
     # Score on the *distinctive* words only: "meeting" alone must not pick some
@@ -715,6 +726,11 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     # "I couldn't find" is the honest reply — the project's rule for anything
     # that edits or deletes (CLAUDE.md: guessing is not an answer).
     if best_match is not None and len(tied_titles) > 1 and not match_start_time:
+        return None
+
+    # One shared word is not the name: "delete ear test" took off the eye test and
+    # "lunch with maya" a present for Maya (2026-12-26).
+    if best_match is not None and best_score < 10 and not mostly_named(score_words, best_match["title"]):
         return None
 
     # When the title search finds nothing but a date was given, fall back to the

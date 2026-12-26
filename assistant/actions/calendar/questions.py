@@ -101,17 +101,17 @@ def at_an_hour(events: list[dict], intent, label: str) -> str:
     if there:
         what = ", ".join(f"{e['title']}, {_hours(e)}" for e in there)
         return {"free": f"No, {when} you have {what}.", "busy": f"Yes, {when} you have {what}."}.get(
-            intent.about or "", f"You have {what}, {when if until else label}.")
+            intent.about or "", f"{when[0].upper()}{when[1:]} you have {what}." if until else f"You have {what}, {label}.")
     soon = next((e for e in events if at < e["start_time"] <= to_hhmm(min(to_minutes(at) + 120, 1439))), None) if not until else None
     after = f", until {soon['title']} at {_fmt_time(soon['start_time'])}" if soon else ""
     return {"free": f"Yes, you're free {when}{after}.", "busy": f"No, you're free {when}{after}."}.get(
         intent.about or "", f"Nothing {when}{after.replace(', until', '. Next is')}.")
 
 
-def _free_in(events: list[dict], day: dt.date, least: int) -> list[str]:
+def _free_in(events: list[dict], day: dt.date, least: int, at: str = "08:00", close: str = "22:00") -> list[str]:
     from assistant.actions.calendar.action import _fmt_time
     from assistant.common.timeutil import to_minutes
-    at, close, free = "08:00", "22:00", []
+    free: list[str] = []
     if day == _clock.today():
         at = max(at, _clock.now().strftime("%H:%M"))
     for start, end in [*((e["start_time"], _until(e)) for e in sorted(events, key=lambda e: e["start_time"])), (close, close)]:
@@ -122,17 +122,34 @@ def _free_in(events: list[dict], day: dt.date, least: int) -> list[str]:
     return [" and ".join([", ".join(free[:-1]), free[-1]] if len(free) > 1 else free)] if free else []
 
 
-def gaps(events: list[dict], first: dt.date, last: dt.date, label: str, least: int) -> str:
-    """The free stretches of each day still to come, 8 AM to 10 PM, `least` minutes or longer."""
+def gaps(events: list[dict], first: dt.date, last: dt.date, label: str, least: int, part: str | None = None) -> str:
+    """The free stretches of each day still to come, 8 AM to 10 PM or in the part of the
+    day asked about, `least` minutes or longer."""
+    from assistant.actions.calendar.action import _PARTS, _fmt_time
+    lo, hi = _PARTS.get(part or "", ("08:00", "22:00"))
+    lo, hi = max(lo, "08:00"), min(hi, "22:00")
     first = max(first, _clock.today()) if last >= _clock.today() else first
     days = [first + dt.timedelta(days=n) for n in range(min((last - first).days, 6) + 1)]
-    free = {d: got[0] for d in days if (got := _free_in([e for e in events if e["date"] == d.isoformat()], d, least))}
+    free = {d: got[0] for d in days if (got := _free_in([e for e in events if e["date"] == d.isoformat()], d, least, lo, hi))}
     if not free:
         long = "half hour" if least == 30 else "hour" if least == 60 else f"{least // 60} hours" if least % 60 == 0 else f"{least} minutes"
-        return f"No free {long} {label} between 8 AM and 10 PM."
+        return f"No free {long} {label} between {_fmt_time(lo)} and {_fmt_time(hi)}."
     if len(days) == 1:
         return f"You're free {label} from {free[first]}."
     return "You're free " + "; ".join(f"{'today' if d == _clock.today() else f'{d:%A}'} {said}" for d, said in free.items()) + "."
+
+
+def busiest(events: list[dict], first: dt.date, last: dt.date, label: str) -> str:
+    """"what's my busiest day this week": the day with the most on it."""
+    count = {d: sum(e["date"] == d.isoformat() for e in events) for d in (first + dt.timedelta(days=n) for n in range((last - first).days + 1))}
+    most = max(count.values())
+    if not most:
+        return f"Your schedule is clear {label}. Nothing planned."
+    days = [f"{d:%A}" if len(count) <= 7 else f"{d:%A, %-d %B}" for d, n in count.items() if n == most]
+    if len(days) > 3:
+        return f"No day stands out {label}: the most in one day is {most}."
+    named = " and ".join([", ".join(days[:-1]), days[-1]] if len(days) > 1 else days)
+    return f"{named} {'is your busiest day' if len(days) == 1 else 'are your busiest days'} {label}, with {most} event{'s' if most != 1 else ''}{' each' if len(days) > 1 else ''}."
 
 
 def edge_of_day(events: list[dict], about: str, label: str) -> str:

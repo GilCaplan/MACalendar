@@ -136,6 +136,8 @@ class RuleParseResult:
     #: named. Non-empty ⇒ the caller asks before committing (Gil, 2026-09-17):
     #: the day is a reading of the span, not the speaker's own word for it.
     range_dates: list[str] | None = None
+    #: the words each intent was read from, in the same order
+    clauses: list[str] | None = None
 
 
 #: Actions the rules reach WITHOUT the verb table — a reader of their own in
@@ -1033,6 +1035,10 @@ _WHEN_ON_THE_END = re.compile(r"\s+(?:some\s?time|at\s+some\s+point|or\s+(?:at\s
 _LIST_ON_THE_END = re.compile(r"\s+(?:to|on|onto)\s+(?:my|the|our)\s+(?:[\w-]+\s+)?list\s*$", re.I)
 
 _WHOLE_RENAME = re.compile(r"^(?:please\s+)?re-?name\s+(?:the\s+|my\s+)?(?P<old>(?!(?:it|that|this|them)\b).+?)\s+(?:to|as)\s+(?P<new>.+?)[\s.!]*$", re.I)
+
+_BY_ITS_HOUR = re.compile(r"\b(?:move|push|shift|reschedule|postpone|bump|change)\s+(?:my|the)\s+(?P<at>\d{1,2}(?::\d\d)?(?:\s*(?:[ap]\.?m\.?|o['\u2019]?clock))?)(?:\s+(?:one|thing))?(?=\s+(?:on\s+\w+\s+|(?:to)?(?:day|morrow)\s+)?to\s)", re.I)
+
+_BY_ITS_DAY = re.compile(r"^(?:please\s+)?(?:move|push|shift|reschedule|postpone|bump|change)\s+(?P<what>(?:(?!\b(?:to|from|at)\b).)+?)\s+(?P<day>(?:on\s+)?(?:(?:this|next)\s+)?(?:today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day))\s+(?P<to>to\s+\S.*?)[\s.!]*$", re.I)
 
 _UNTICK = re.compile(r"^(?:please\s+)?(?:(?:uncheck|untick|unmark)\s+(?P<a>.+?)|mark\s+(?P<b>.+?)\s+as\s+(?:not\s+(?:done|finished|completed?)|undone|unfinished|incomplete))[\s.!]*$", re.I)
 
@@ -2708,7 +2714,7 @@ def _todo_titles_from_text(text: str, temporal_spans, span) -> list[str]:
     — `_subtractive_title` blanks the same ones for events — so this is the
     reader that was skipped, not a rule that was missing.
     """
-    text = _blank_spans(text, _grow_stranded(text, temporal_spans or []))
+    text = re.sub(r"(^|\s+)'s\b", " ", _blank_spans(text, _grow_stranded(text, temporal_spans or [])))     # tomorrow['s] agenda
     t = text.strip().rstrip(".!?")
     m = _TODO_LEAD.match(t)
     if not m:
@@ -3096,6 +3102,8 @@ def names_something(title: str, bare_kind_is_a_name: bool = True) -> bool:
         return True                                   # Q42: a bare kind commits
     if len(words) > 1 and words[-2] in _WHEN_OF_A_NAME and any(words[-1] == verb for verb, _ in INTENT_MAP):
         return True                                   # "night shift", "day shift": the verb is its noun
+    if len(words) > 1 and words[0] in ("print", "email", "prepare", "finish", "sign") and "me" not in words:
+        return True                                   # "print the agenda": something to do to one of ours
     return any(w not in _NOT_A_NAME_FUNCTION and w not in _NOT_A_NAME_TIME
                and w not in _NOT_A_NAME_PROGRAM and not w.isdigit()
                and not any(w == verb for verb, _ in INTENT_MAP)
@@ -3204,7 +3212,7 @@ def _subtractive_title(span_text: str, temporal_spans) -> str:
     # title came out "grocery shopping 's to-do list" — two of the eight junk
     # titles left after cycle 32 were exactly this. Only a possessive stranded
     # against a blank gap or the start; "john's list" keeps its own.
-    text = re.sub(r"(^|\s{2,})\s*'s\b", r"\1", text)
+    text = re.sub(r"(^|\s+)'s\b", r"\1", text)
     text = _DESTINATION.sub(" ", text)
     text = _FRAME_TAIL.sub("", text)
     # MID-STRING ONLY. At position 0 this is `_FRAME_LEAD`'s job, and it
@@ -4010,6 +4018,13 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         elif slots.get("titles"):
             slots["titles"] = kept
 
+    # "DELETE LUNCH WITH MAYA" is the lunch: spaCy reads "delete lunch" as one noun, and
+    # "maya" alone took off a present for Maya (2026-12-26).
+    if action_name in ("delete_event", "update_event", "delete_todo", "update_todo", "complete_todo") and slots.get("match_title") \
+            and (m := re.match(rf"\s*(?:please\s+)?[a-z]+\s+(?:(?:the|my)\s+)?(?P<what>[a-z]+(?:\s+[a-z]+){{0,2}})\s+with\s+{re.escape(str(slots['match_title']).strip())}\b", span.text, re.I)) \
+            and not _extract_temporal(m["what"], _clock.today()).get("spans"):
+        slots["match_title"] = f"{m['what']} with {slots['match_title']}"
+
     # A CHANGE'S TARGET NEVER STARTS WITH THE VERB THAT ROUTED IT (2026-09-25).
     # "scrap oil change" -> delete_todo 'scrap oil change': spaCy reads the
     # bare "scrap oil change" as one noun compound, so the verb rode into the
@@ -4028,12 +4043,41 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     # weekly shop" came back as "weekly", and "rename piano to piano with ruth" the
     # wrong way round (2026-12-26).
     if action_name in ("update_event", "update_todo") and (m := _WHOLE_RENAME.match(span.text.strip())):
-        old, new = m.group("old").strip(), re.sub(r"\s+(?:on|in|from)\s+(?:my|the)\s+(?:[\w-]+\s+)?(?:list|calendar|tasks|to-?dos)$", "", m.group("new").strip(), flags=re.I)
+        old, day = m.group("old").strip(), None
+        if d := re.fullmatch(r"(.+?)\s+(?:on\s+)?((?:(?:this|next)\s+)?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day))", old, re.I):
+            old, day = d[1], _extract_temporal(d[2], _clock.today()).get("date")
+        new = re.sub(r"\s+(?:on|in|from)\s+(?:my|the)\s+(?:[\w-]+\s+)?(?:list|calendar|tasks|to-?dos)$", "", m.group("new").strip(), flags=re.I)
         if not any(_extract_temporal(t, _clock.today()).get(k) for t, k in ((old, "date"), (old, "start_time"), (new, "start_time"))) \
                 and names_something(old) and names_something(new):
             slots.update(match_title=old, new_title=new)
             for k in ("new_date", "new_start_time", "new_end_time", "new_due_date", "match_date"):
                 slots.pop(k, None)
+            if day and action_name == "update_event":
+                slots["match_date"] = day
+    # "MOVE MY 3 O'CLOCK to 4": the hour is which one, not its name (2026-12-26)
+    if action_name == "update_event" and (m := _BY_ITS_HOUR.search(span.text)):
+        from assistant.engine.decompose_validate.resolve import resolve_clock
+        if was := resolve_clock(f"at {m['at']}"):
+            slots.pop("match_title", None)
+            slots["match_start_time"] = was
+            new = _extract_temporal(span.text[m.end():], _clock.today())
+            if new.get("start_time") and not new.get("_from_daypart"):
+                slots["new_start_time"] = new["start_time"]
+            else:
+                slots.pop("new_start_time", None)
+                slots.pop("new_end_time", None)
+    # "Move the gym TOMORROW to 5", "move the eye test ON TUESDAY to wednesday": the first day
+    # is which one, the second where it goes. It moved to the day it was on (2026-12-26).
+    if action_name == "update_event" and not _BY_ITS_HOUR.search(span.text) and (m := _BY_ITS_DAY.match(span.text.strip())) and names_something(m["what"]):
+        was, new = (_extract_temporal(t, _clock.today()) for t in (m["day"], m["to"]))
+        if was.get("date") and (new.get("date") or new.get("start_time")) and not new.get("_from_daypart"):
+            slots.update(match_title=_clean_title(m["what"]), match_date=was["date"])
+            if not new.get("_date_from_range"):
+                slots["_which_and_where"] = True        # two days, not a stretch of them
+            for k in ("date", "start_time", "end_time"):
+                slots.pop(f"new_{k}", None)
+                if new.get(k):
+                    slots[f"new_{k}"] = new[k]
     if action_name == "complete_todo" and (m := _UNTICK.match(span.text.strip())):
         slots.update(match_title=(m["a"] or m["b"]).strip(), complete=False)
     if action_name == "update_todo" and (m := _priority_of(span.text)):
@@ -4371,7 +4415,16 @@ class RuleBasedParser:
         #: "" = more than one, which is not carried (see the drop site below).
         carried_date: str | None = None
 
+        clauses: list[str] = []
         for span in spans:
+            while len(span) > 1 and span[-1].lower_ in ("and", "then", ","):
+                span = span[:-1]            # renamed physio to "massage and"
+            if span.start_char:
+                # A clause of its own: times are found by their place in ITS text, and
+                # its words by their place in the sentence, so past the first clause no
+                # word was ever "in a time" ("move physio to 5 and move yoga to
+                # wednesday" renamed yoga to "wednesday", 2026-12-26).
+                span = span.as_doc()[:]
             repeating_todo = False
             # Phase 2: Temporal extraction
             temporal = _extract_temporal(span.text, today)
@@ -4511,9 +4564,9 @@ class RuleBasedParser:
                 r"(?<![\d:])(?:\d{1,2}:\d{2}\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.)|noon|midnight|\d{1,2}\s*o'clock|at\s+\d{1,2}(?![\d:]))\b",
                 _tt, re.I))
             temporal["_n_times"] += _MORE_HOURS.search(_tt) is not None
-            if temporal.get("_date_from_range"):
-                range_dates.append(temporal["_date_from_range"])
             slots = _fill_slots(span, action_name, temporal)
+            if temporal.get("_date_from_range") and not slots.pop("_which_and_where", None):
+                range_dates.append(temporal["_date_from_range"])
             if "_reroute" in slots:
                 action_name = slots.pop("_reroute")
             if repeating_todo and action_name == "create_event" and slots.get("recurrence"):
@@ -4566,6 +4619,7 @@ class RuleBasedParser:
                     try:
                         intent = action_cls.intent_model.model_validate(slots)
                         all_intents.append((action_name, intent))
+                        clauses.append(span.text)
                     except Exception as exc:
                         logger.debug("Rule parser validation failed for %s: %s", action_name, exc)
                         all_missing.append("validation_error")
@@ -4615,6 +4669,7 @@ class RuleBasedParser:
             transcript=normalized,
             dropped_spans=dropped_spans,
             range_dates=range_dates or None,
+            clauses=clauses,
         )
 
     def parse(self, transcript: str, current_view: str = "month") -> list[tuple[str, BaseIntent]]:

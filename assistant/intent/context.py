@@ -36,8 +36,24 @@ class ContextMemory:
 
     #: (kind, id, title, when) of the last thing touched, whichever kind it was
     last: tuple | None = None
-    #: (kind, id) the command being run calls "it" (`ingest/follow_up`)
-    meant: tuple | None = None
+    #: the (kind, id) rows the command being run calls "it" or "them" (`ingest/follow_up`)
+    meant: tuple = ()
+    #: (kind, id, title) of everything the last command that touched something touched
+    group: tuple = ()
+    #: the command before this one, and whether it was a question
+    said: str = ""
+    asked: bool = False
+    _new_group: bool = False
+
+    def starts(self, said: str, asked: bool) -> None:
+        """A new command: what it touches is a group of its own."""
+        with self._lock:
+            self.said, self.asked, self._new_group = said, asked, True
+
+    def _touched_one(self, kind: str, row_id: int, title: str) -> None:
+        self.last = (kind, row_id, title, time.monotonic())
+        kept = () if self._new_group else tuple(r for r in self.group if r[:2] != (kind, row_id))
+        self.group, self._new_group = (*kept, (kind, row_id, title)), False
 
     # --- Todo memory ---
     last_todo_id: int | None = None
@@ -48,13 +64,13 @@ class ContextMemory:
             self.last_event_id = event_id
             self.last_event_title = title
             self.last_event_date = date
-            self.last = ("event", event_id, title, time.monotonic())
+            self._touched_one("event", event_id, title)
 
     def update_todo(self, todo_id: int, title: str) -> None:
         with self._lock:
             self.last_todo_id = todo_id
             self.last_todo_title = title
-            self.last = ("todo", todo_id, title, time.monotonic())
+            self._touched_one("todo", todo_id, title)
 
     def latest(self, within_s: float) -> tuple | None:
         """(kind, id, title) of the last thing touched, if that was lately."""
@@ -62,11 +78,14 @@ class ContextMemory:
             return None
         return self.last[:3]
 
-    def is_meant(self, kind: str, row: dict | None, said: str) -> bool:
-        """Is `row` the one "it" stood for, by a name it still goes by?"""
+    def meant_row(self, kind: str, said: str, get) -> dict | None:
+        """The row "it" stood for, by a name it still goes by."""
         words = set(re.findall(r"\w+", (said or "").lower()))
-        return bool(row and words and self.meant == (kind, row["id"])
-                    and words <= set(re.findall(r"\w+", row["title"].lower())))
+        for k, row_id in self.meant:
+            row = get(row_id) if k == kind and words else None
+            if row and words <= set(re.findall(r"\w+", row["title"].lower())):
+                return row
+        return None
 
     # --- The row an update / delete / complete is about to change ---
     # (kind, id, row-as-it-was). The commit step reads it after each action

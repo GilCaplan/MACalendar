@@ -60,8 +60,12 @@ def test_two_things_named_in_one_delete_both_go(say, fresh_calendar):
 
 def test_one_thing_with_an_and_in_it_is_one_delete(say, fresh_calendar):
     say("add dinner with sam on december 28 at 7pm")
-    say("cancel the dinner with sam and the piano")
-    assert fresh_calendar.search_events("piano")
+    from assistant.actions.calendar.intent import CalendarIntent
+    fresh_calendar.create_event(CalendarIntent(title="dinner with sam and dana", date="2026-12-30", start_time="19:00", end_time="20:00"))
+    say("cancel the dinner with sam and dana")
+    assert _at(fresh_calendar, "dinner") == [("2026-12-28", "19:00", "20:00")] and fresh_calendar.search_events("piano")
+    say("cancel the dinner with sam and the piano")                       # both are there by name
+    assert not fresh_calendar.search_events("dinner") and not fresh_calendar.search_events("piano")
 
 
 def test_skipping_one_of_them_takes_it_out(say, fresh_calendar):
@@ -600,3 +604,68 @@ def test_a_weekly_series_starts_on_a_day_it_names(say, fresh_calendar, said, fir
 def test_one_to_do_at_a_time_and_no_counting_back(say):
     assert "one to-do at a time" in say("move all of today's tasks to tomorrow")
     assert "count back from an event" in say("remind me 10 minutes before piano")
+
+
+@pytest.mark.parametrize("said, left", [
+    ("delete ear test", "eye test"),                      # one shared word took it off
+    ("cancel dinner with maya", "present for maya")])
+def test_one_shared_word_is_not_the_name(say, fresh_calendar, said, left):
+    say("add piano lesson on sunday at 4")
+    say("add present for maya to my list")
+    say("add team dinner on sunday at 7")
+    before = len(fresh_calendar.events_nearest("2026-12-25")), len(fresh_calendar.get_todos())
+    assert "couldn't find" in say(said)
+    assert (len(fresh_calendar.events_nearest("2026-12-25")), len(fresh_calendar.get_todos())) == before
+
+
+@pytest.mark.parametrize("words, title, named", [
+    ({"dinner", "tom"}, "Dinner with Tomas Berg", True), ({"parnt"}, "Parent evening", True), ({"budget"}, "Budget review", True),
+    ({"ear", "test"}, "Eye test", False), ({"lunch", "maya"}, "Buy a gift for Maya", False)])
+def test_how_much_of_a_name_is_enough(words, title, named):
+    from assistant.common.naming import mostly_named
+    assert mostly_named(words, title) is named
+
+
+@pytest.mark.parametrize("said, now", [
+    ("move my 6 o'clock on tuesday to wednesday", ("2026-12-30", "18:00", "19:00")),      # looked for "6 o'clock"
+    ("push my 6pm on tuesday to 8", ("2026-12-29", "20:00", "21:00"))])
+def test_an_event_by_its_hour(say, fresh_calendar, said, now):
+    say(said)
+    assert _at(fresh_calendar, "piano") == [now]
+
+
+def test_the_verb_said_once(say, fresh_calendar):
+    say("move piano to wednesday and eye test to thursday")
+    assert (_at(fresh_calendar, "piano"), _at(fresh_calendar, "eye test")) == ([("2026-12-30", "18:00", "19:00")], [("2026-12-31", "10:00", "11:00")])
+
+
+def test_a_week_a_part_of_a_day_and_the_busiest(say):
+    assert "piano" in say("how does next week look")                      # today's to-dos
+    assert say("when am I free on tuesday evening") == "You're free Tuesday, 29 December from 5 PM to 6 PM and 7 PM to 10 PM."
+    assert say("what's my busiest day next week") == "Tuesday is your busiest day next week, with 1 event."
+    assert say("what's on between 5 and 8 on tuesday").startswith("Tuesday, 29 December from 5 PM to 8 PM you have")
+
+
+def test_several_things_for_a_list(say, fresh_calendar):
+    say("add three things to my list: milk, bread and eggs")
+    assert {t["title"] for t in fresh_calendar.get_todos()} == {"milk", "bread", "eggs"}
+
+
+@pytest.mark.parametrize("said, now", [
+    ("move tuesday's piano to 5pm", [("2026-12-29", "17:00", "18:00")]),                 # looked for "tuesday's piano"
+    ("move tuesday's piano to wednesday", [("2026-12-30", "18:00", "19:00")]),           # moved to the day it was on
+    ("move the piano on tuesday to wednesday at 7pm", [("2026-12-30", "19:00", "20:00")]),
+    ("cancel tuesday's piano", []),
+    ("add gym tomorrow at 7am and delete tuesday's piano", [])])
+def test_a_day_that_owns_the_event(say, fresh_calendar, said, now):
+    say(said)
+    assert _at(fresh_calendar, "piano") == now
+
+
+def test_a_day_that_owns_a_to_do(say, fresh_calendar):
+    assert "'print agenda'" in say("remind me to print tomorrow's agenda")
+
+
+def test_last_monday_is_the_one_just_gone():
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert "December 21" in repair_command_frames("what did i have last monday")          # a friday: it was read as the 14th

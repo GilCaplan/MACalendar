@@ -23,7 +23,7 @@ _DUE = re.compile(rf"{_OPENER}(?:it'?s|it\s+is|that'?s)\s+due\s+(?P<when>\S.*)$"
 _PLACE = re.compile(rf"{_OPENER}(?:set|change|make)\s+(?:the\s+|its\s+)(?:location|place|address)\s+(?:to\s+|is\s+)?(?!of\b)(?P<where>\S.*)$", re.I)
 _DAY = r"(?:today|tomorrow|(?:(?:next|this)\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day)"
 #: "sorry, I meant 4", "not tuesday, wednesday": the change, with no verb in it
-_MEANT = re.compile(rf"{_OPENER}(?:i\s+meant\s+(?:to\s+say\s+)?|not\s+(?:on\s+|at\s+)?(?:{_DAY}|{_CLOCK})[\s,]+(?:but\s+)?)(?:on\s+|at\s+)?(?P<to>{_DAY}|{_CLOCK})[\s.!]*$", re.I)
+_MEANT = re.compile(rf"{_OPENER}(?:i\s+meant\s+(?:to\s+say\s+)?|not\s+(?:on\s+|at\s+)?(?:{_DAY}|{_CLOCK})[\s,]+(?:but\s+)?|(?<=no\s)|(?<=no,\s))(?:on\s+|at\s+)?(?P<to>{_DAY}|{_CLOCK})[\s.!]*$", re.I)
 _IS_AT = re.compile(rf"{_OPENER}(?:it'?s|it\s+is)\s+(?:at|in)\s+(?P<where>\S.*)$", re.I)
 #: what a change can be about; "make it blue" is none of them
 _KNOWN = re.compile(rf"\d|\b(?:{_DAY}|an?|half|hours?|minutes?|noon|midnight|morning|evening|week|month|priority|due|done|end|start|to|by)\b", re.I)
@@ -32,19 +32,98 @@ _REPEATS = re.compile(r"\b(?:every|each|repeat\w*|recurring|daily|weekly|monthly
 _AWKWARD = re.compile(r"[,;:?\d]|\b(?:and|then|to|at|on|by|from|before|after|every|today|tomorrow|tonight|(?:sun|mon|tues|wednes|thurs|fri|satur)day)\b", re.I)
 
 
+_ASKS = re.compile(rf"{_OPENER}(?P<head>when|where|how\s+long|who(?:\s+is|'s)\s+(?:coming\s+to|at|in))(?P<be>\s+(?:is|was)|'s)?\s+(?:it|that)\s*[?.!]*$", re.I)
+_CALL = re.compile(rf"{_OPENER}call\s+(?:it|that)\s+(?!off\b|a\s+day)(?P<new>\S.*)$", re.I)
+_ALL = re.compile(rf"{_OPENER}(?P<verb>[a-z]+(?:\s+off)?)\s+(?:them|those|both|(?:both|all|the\s+two)\s+of\s+(?:them|those)|them\s+(?:both|all))\b(?P<rest>.*)$", re.I)
+_AGAIN = re.compile(r"^\s*(?:(?:and|also|then|ok(?:ay)?)[\s,]+)*(?:(?:add|book|put|schedule|do|make)\s+)?(?:(?:it(?=\s+again)|the\s+same(?:\s+(?:thing|event|one))?|another(?:\s+one)?|one\s+more)(?:\s+again)?|again|(?:at\s+)?(?:the\s+)?same\s+time|(?<=and\s))"
+                    rf"\s*(?:on\s+|for\s+)?(?P<day>{_DAY}|next\s+week)(?:\s+at\s+(?P<at>{_CLOCK}))?[\s.!]*$", re.I)
+_AND_DAY = re.compile(rf"^\s*(?:and|and\s+what\s+about|how\s+about)\s+(?:on\s+|for\s+)?(?P<day>{_DAY}|next\s+week)[\s?.!]*$", re.I)
+_QUESTION = re.compile(r"^\s*(?:what|when|where|who|how|which|am\s+i|do\s+i|is|are|show|list)\b", re.I)
+_ADDS = re.compile(r"^\s*(?:add|buy|get|put)\b", re.I)
+_MORE = re.compile(r"^\s*(?:oh\s+)?(?:and|also|plus)[\s,]+(?:also\s+)?(?P<what>(?!(?:that|this|then|so|thanks?|thank|done|ok|okay|no|yes|please|now|you|i|we|it|the|what|when|where|how|who|move|delete|cancel|remove|remind|mark|make|change|set|add)\b)[a-z]+(?:\s+[a-z]+){0,2})[\s.!]*$", re.I)
+
+
+def is_follow_up(text: str) -> bool:
+    """"And bread" is two words of nothing, unless milk was just added."""
+    return _read(ContextMemory(), text) is not None
+
+
 def name_it(text: str) -> str:
-    """`text` with the last thing's name for "it", and that row noted as the one meant."""
+    """`text` with the names of the last things touched for "it", "them" and "the
+    same", and those rows noted as the ones meant; else as it was."""
     ctx = ContextMemory()
-    ctx.meant = None
+    got = _read(ctx, text)
+    said, ctx.meant = got or (_two_of_them(text), ())
+    ctx.starts(said, asked=bool(_QUESTION.match(said)))
+    return said
+
+
+def _read(ctx, text: str) -> tuple[str, tuple] | None:
+    if (day := _AND_DAY.match(text)) and ctx.asked:
+        return f"what about {day['day']}", ()
     last = ctx.latest(FRESH_S)
     if not last:
-        return text
+        return None
+    if m := _ALL.match(text):
+        rows = ctx.group
+        verb, rest = m["verb"], m["rest"].rstrip(" .!")
+        if not 2 <= len(rows) <= 5 or any(_AWKWARD.search(r[2]) for r in rows) or verb.lower() in ("add", "invite", "remind"):
+            return None
+        each = [_reworded(f"{verb} it{rest}", kind, title) for kind, _, title in rows]
+        return (" and ".join(each), tuple(r[:2] for r in rows)) if all(each) else None
     kind, row_id, title = last
-    named = _reworded(text, kind, title)
-    if named is None or _AWKWARD.search(title):
+    if _AWKWARD.search(title):
+        return None
+    if kind == "todo" and _ADDS.match(ctx.said) and (m := _MORE.match(text)) and not _AWKWARD.search(m["what"]):
+        where = re.search(r"\s+to\s+(?:my|the)\s+[\w\s-]*list$", ctx.said, re.I)
+        return f"add {m['what']}{where[0] if where else ' to my list'}", ()
+    if kind == "event" and (m := _AGAIN.match(text)):
+        said = _once_more(row_id, title, m["day"], m["at"])
+        return (said, ()) if said else None
+    parts = re.split(r"\s*,?\s+and\s+(?=(?:then\s+)?[a-z]+\s+(?:it|that)\b)", text, flags=re.I)
+    each = [_reworded(p, kind, title) for p in parts]
+    return (" and ".join(each), ((kind, row_id),)) if all(each) else None
+
+
+def _once_more(row_id: int, title: str, day: str, at: str | None) -> str | None:
+    """"Same time on thursday": the event again, on that day."""
+    from assistant.db import get_db
+    row = get_db().get_event(row_id)
+    if not row or row.get("recurrence") or not row.get("start_time"):
+        return None
+    if day.lower() == "next week":
+        import datetime as dt
+        on = dt.date.fromisoformat(row["date"]) + dt.timedelta(days=7)
+        day = f"{on:%B} {on.day}, {on.year}"
+    when = f"at {at}" if at else f"from {row['start_time']} to {row['end_time']}" if row.get("end_time") else f"at {row['start_time']}"
+    return f"add {title} on {day} {when}"
+
+
+_TWO = re.compile(r"^(?P<lead>\s*(?:please\s+)?(?:delete|cancel|remove|mark|move|push|reschedule|postpone|tick\s+off|check\s+off)\s+)(?P<names>[^,;?]+?(?:,\s*[^,;?]+?)*,?\s+and\s+[^,;?]+?)(?P<tail>\s+(?:as\s+(?:done|complete[d]?)|(?:off|from)\s+(?:my|the)\s+[\w\s-]*(?:list|calendar)|(?:to|by|until)\s+\S.*))?[\s.!]*$", re.I)
+
+
+def _two_of_them(text: str) -> str:
+    """"Delete eye test and yoga" took off the first and never said so of the second
+    (2026-12-26). When both are names on the calendar or a list, it is two requests;
+    one thing called "milk and eggs" stays one."""
+    if not (m := _TWO.match(text)):
         return text
-    ctx.meant = (kind, row_id)
-    return named
+    names = [re.sub(r"^(?:the|my)\s+", "", n.strip(), flags=re.I) for n in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", m["names"]) if n.strip()]
+    from assistant import clock
+    from assistant.db import get_db
+    db = get_db()
+    events = {_plain(t) for t in db.upcoming_event_titles(clock.today().isoformat())}
+    todos = {_plain(t["title"]) for t in db.get_todos(include_completed=False)}
+    if len(names) < 2 or _plain(m["names"]) in events | todos or not all(_plain(n) in events | todos for n in names):
+        return text
+    lead, tail = m["lead"].strip(), m["tail"] or ""
+    drops = re.search(r"(?:delete|cancel|remove)$", lead, re.I) and not tail
+    # said the way each list's own reader finds a name best
+    return " and ".join(f"{lead} the {n}{tail}" if _plain(n) in events else f"{lead} {n}{' from my list' if drops else tail}" for n in names)
+
+
+def _plain(title: str) -> str:
+    return " ".join(re.findall(r"\w+", re.sub(r"^(?:the|my)\s+", "", title.strip().lower())))
 
 
 def _reworded(text: str, kind: str, title: str) -> str | None:
@@ -60,6 +139,10 @@ def _reworded(text: str, kind: str, title: str) -> str | None:
         if kind != "event":
             return None
         return f"move {title} to {m['where']}" if re.fullmatch(_CLOCK, m["where"].strip(" .!"), re.I) else f"set the location of {title} to {m['where']}"
+    if m := _ASKS.match(text):
+        return f"{m['head']}{m['be'] or ''} {title}" if kind == "event" else None
+    if m := _CALL.match(text):
+        return f"rename {title} to {m['new']}"
     if not (m := _CHANGE.match(text)):
         return None
     verb, rest = re.sub(r"\s+", " ", m["verb"].lower()), m["rest"].rstrip(" .!")
@@ -69,10 +152,13 @@ def _reworded(text: str, kind: str, title: str) -> str | None:
         return f"mark {title} as done" if not rest or re.match(r"\s+off\b", rest, re.I) else None
     if verb in ("delete", "cancel", "remove", "scratch"):
         # "delete this" may be the one on the screen
-        return f"delete {title}" if not rest and not m["it"].lower().startswith("this") else None
+        return f"delete {title}{' from my list' if kind == 'todo' else ''}" if not rest and not m["it"].lower().startswith("this") else None
     if clock := re.match(rf"\s+(?:to\s+|at\s+)?(?P<at>{_CLOCK})(?P<day>\s+on\s+\S.*)?$", rest, re.I):
         # "make it 3" of a to-do is how many, not when
         return f"move {title} to {clock['at']}{clock['day'] or ''}" if kind == "event" else None
+    if verb in ("make", "set", "change", "switch") and (on := re.match(rf"\s+(?:to\s+|on\s+|for\s+)?(?P<day>{_DAY})(?P<at>\s+(?:at|from)\s+\S.*)?$", rest, re.I)):
+        # "actually make it tuesday" made a second one, on tuesday (2026-12-26)
+        return f"move {title} to {on['day']}{on['at'] or ''}" if kind == "event" else f"make {title} due {on['day']}"
     if later := re.match(r"\s+(?:to\s+)?(?:the\s+(?P<a>week|day)\s+after|an?\s+(?P<b>week|day)\s+later)$", rest, re.I):
         return f"postpone {title} by a {later['a'] or later['b']}"
     if verb == "make" and re.match(r"\s+(?:up\s+)?to\s+(?!\d)[a-z]", rest, re.I) and not re.match(rf"\s+to\s+{_DAY}", rest, re.I):
