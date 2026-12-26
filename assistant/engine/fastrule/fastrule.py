@@ -55,6 +55,7 @@ from assistant.engine.llmjudge.gatekeeper import (  # noqa: F401
 #: pattern — the same one `AtomicityFeatures`' joiner-mid signal reads, so
 #: routing and the model can never disagree about where a sentence divides.
 from assistant.intent.coordination import ASK_JOINER_RE as _ASK_JOINER_RE
+from assistant.intent.encounter import KIN
 
 # The gate patterns and the verdict type (carried from v1 at retirement).
 _STRONG_COMPOUND_RE = re.compile(
@@ -73,7 +74,7 @@ ASK_SEAM_RE = _STRONG_COMPOUND_RE
 _CHANGE_FIELDS = ("new_title", "new_date", "new_start_time", "new_end_time",
                   "new_location", "new_description", "new_recurrence",
                   "shift_minutes", "stretch_minutes", "length_minutes",
-                  "new_list_name", "new_priority", "new_due_date", "new_tags")
+                  "new_list", "new_notes", "new_priority", "new_due_date", "new_tags")
 
 
 def _no_op_mutation(intents) -> bool:
@@ -201,6 +202,9 @@ class Atomicity:
         if len(intents) <= 1 and has_sequence_seam(text):
             return "strong-compound"
         if len(intents) <= 1 and " and " in text.lower():
+            from assistant.intent.day_range import each_its_own_day
+            if each_its_own_day(text):
+                return "strong-compound"
             from assistant.intent.coordination import has_clause_coordination
             if has_clause_coordination(text):
                 return "clause-coordination"
@@ -236,11 +240,22 @@ class Atomicity:
         if reason:
             return reason
         from assistant.intent.classifier import ROUTER
-        if ROUTER.looks_compound(text):
+        if ROUTER.looks_compound(_one_guest(text)):
             return "model-compound"
         if _lists_things(text, intents):
             return "list-title"
         return None
+
+
+#: "with mom and dad", "with Dana, Rowan and Sam": people by a capital or by family
+_GUESTS = re.compile(rf"\b([Ww]ith\s+(?:my\s+)?(?P<one>[A-Z][a-z]+|(?:{KIN})\b))(?:,\s*(?P<two>[A-Z][a-z]+|(?:{KIN})\b))*,?\s+and\s+(?:my\s+)?(?:[A-Z][a-z]+|(?:{KIN})\b)"
+                     r"(?=\s*(?:[,.!]?$|(?:on|at|in|this|next|tomorrow|today|tonight|from|for|until|every)\b))")
+
+
+def _one_guest(text: str) -> str:
+    """The words the shape model is asked about: two guests at one dinner are not two
+    asks, and it read them so ("lunch with mom and dad", 2026-12-26)."""
+    return _GUESTS.sub(r"\1", text)
 
 
 def _lists_things(text: str, intents) -> bool:

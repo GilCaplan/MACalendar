@@ -101,11 +101,23 @@ def test_wrong_date_with_no_title_match_returns_none(db):
 # Empty title — pure date/time lookup
 # ---------------------------------------------------------------------------
 
-def test_empty_title_with_date_returns_first_event_that_day(db):
+def test_empty_title_with_date_is_the_one_event_that_day(db):
     _add_event(db, "First", "2026-04-14", "09:00")
+    assert _find_event(db, match_title="", match_date="2026-04-14")["title"] == "First"
+    # two different ones are not an answer: the first was changed or deleted (2026-12-26)
     _add_event(db, "Second", "2026-04-14", "15:00")
-    result = _find_event(db, match_title="", match_date="2026-04-14")
-    assert result["title"] == "First"
+    assert _find_event(db, match_title="", match_date="2026-04-14") is None
+
+
+def test_a_kind_of_event_is_not_any_event(db):
+    """"Push tomorrow's standup back an hour" moved the packing hour that was on tomorrow."""
+    _add_event(db, "Pack for the cabin", "2026-04-14", "20:30")
+    assert _find_event(db, match_title="standup", match_date="2026-04-14") is None
+    assert _find_event(db, match_title="appointment", match_date="2026-04-14")["title"] == "Pack for the cabin"
+    _add_event(db, "Team standup", "2026-04-14", "09:00")
+    assert _find_event(db, match_title="standup", match_date="2026-04-14")["title"] == "Team standup"
+    assert _find_event(db, match_title="the standup", match_date="2026-04-14", match_start_time="09:30")["title"] == "Team standup"
+    assert _find_event(db, match_title="meeting", match_date="2026-04-14", match_start_time="20:30")["title"] == "Pack for the cabin"
 
 
 def test_empty_title_and_no_date_returns_none(db):

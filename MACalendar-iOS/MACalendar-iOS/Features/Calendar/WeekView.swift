@@ -48,7 +48,10 @@ struct WeekView: View {
     /// reach in here through the Month/Week/Day pager (the week stayed on
     /// three days in landscape, seen in the simulator).
     private func daysInView(_ size: CGSize) -> CGFloat {
-        settings.weekFitsAll || size.width > size.height ? 7 : 3.2
+        // Sideways by the SCREEN too: the keyboard of a form over the week makes an
+        // upright view wider than tall, and all seven days sent it back to Sunday.
+        let screen = UIScreen.main.bounds
+        return settings.weekFitsAll || (size.width > size.height && screen.width > screen.height) ? 7 : 3.2
     }
     /// How far the day columns are scrolled — the header strip follows it.
     @State private var scrollX: CGFloat = 0
@@ -147,9 +150,11 @@ struct WeekView: View {
                                 }
                                 // The week's events arrive after it is drawn: a landing
                                 // made on an empty week is made again once they do.
-                                .onChange(of: weekCounts) { _ in
-                                    if !landedOnEvents { land(days, visible: daysInView(outer.size)) }
+                                .onChange(of: weekCounts) { counts in     // its own value: `weekCounts` here is still the old week's
+                                    if !landedOnEvents { land(days, visible: daysInView(outer.size), counts: counts) }
                                 }
+                                // Upright again, the scroll view is back at Sunday: seven days had nothing to scroll.
+                                .onChange(of: daysInView(outer.size)) { shown in if shown < 7 { showSelected(days) } }
                                 .onChange(of: settings.weekScrollStart) { _ in land(days, visible: daysInView(outer.size)) }
                             }
                         }
@@ -184,9 +189,9 @@ struct WeekView: View {
     /// Opening the week, or moving to another one: land where Settings ▸
     /// Appearance ▸ "Week opens on" says (CalendarPrefs.weekLanding). A tap
     /// on a day inside the same week still brings that day into view.
-    private func land(_ days: ScrollViewProxy, visible: CGFloat) {
+    private func land(_ days: ScrollViewProxy, visible: CGFloat, counts: [Int]? = nil) {
         guard visible < 7 else { return }                 // all seven fit: nothing to scroll
-        let counts = weekCounts
+        let counts = counts ?? weekCounts
         let today = weekDays.firstIndex { Calendar.current.isDateInToday($0) }
         let i = CalendarPrefs.weekLanding(mode: settings.weekScrollStart, counts: counts,
                                           today: today, visible: Int(visible))
@@ -462,18 +467,6 @@ private struct WeekDayColumn: View {
     private var nowY: CGFloat {
         let comps = Calendar.current.dateComponents([.hour, .minute], from: now)
         return CGFloat((comps.hour ?? 0) * 60 + (comps.minute ?? 0)) / 60 * hourHeight
-    }
-
-    private func eventPos(_ ev: CalendarEvent) -> (CGFloat, CGFloat)? {
-        let s = ev.startTime.split(separator: ":").compactMap { Int($0) }
-        let e = ev.endTime.split(separator: ":").compactMap { Int($0) }
-        guard s.count == 2, e.count == 2 else { return nil }
-        let start = s[0] * 60 + s[1]
-        let end   = e[0] * 60 + e[1]
-        guard end > start else { return nil }
-        let top    = CGFloat(start) / 60 * hourHeight
-        let height = max(CGFloat(end - start) / 60 * hourHeight, 18)
-        return (top, height)
     }
 }
 

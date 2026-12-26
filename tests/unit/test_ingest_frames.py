@@ -23,7 +23,7 @@ def test_a_misspelled_command_word_is_repaired(said, fixed):
     assert repair_command_frames(said).lower() == fixed.lower()
 
 
-@pytest.mark.parametrize("said", ["the update is done", "schedule the dentist", "cancel the gym"])
+@pytest.mark.parametrize("said", ["the update is ready", "schedule the dentist", "cancel the gym"])
 def test_real_words_are_never_touched(said):
     assert repair_command_frames(said) == said
 
@@ -64,3 +64,80 @@ def test_note_to_self_mid_sentence_is_left_alone(said):
 def test_done_is_peeled_only_when_it_is_not_the_completion(said, kept):
     from assistant.engine.ingest.repair import strip_stop_keyword
     assert strip_stop_keyword(said) == kept
+
+
+# --- a chore whose verb also deletes, and other plain ways of saying it (2026-12-26) ---
+
+@pytest.mark.parametrize("said, read", [
+    ("drop off the car on monday", "remind me to drop off the car on monday"),       # looked for an event to delete
+    ("drop the parcel off at the post office", "remind me to drop the parcel off at the post office"),
+    ("clean out the garage on sunday", "remind me to clean out the garage on sunday"),
+    ("call off yoga on sunday", "cancel yoga on sunday"),
+    ("i'm seeing Dana on sunday at 3", "add seeing Dana on sunday at 3"),
+    ("i'm meeting Riley on sunday at 3", "add meeting with Riley on sunday at 3"),
+    ("how busy am i on sunday", "what do i have on sunday"),
+    ("how long until piano", "how many days until piano"),
+    ("drop milk off my list", "drop milk off my list"),                              # these do delete
+    ("clear out my calendar on sunday", "clear out my calendar on sunday"),
+    ("drop yoga on sunday", "drop yoga on sunday"),
+    ("i'm seeing double", "i'm seeing double"),
+])
+def test_a_plain_way_of_saying_it(said, read):
+    assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("book the dentist sunday at 9 and tell me what else I have that day", "book the dentist sunday at 9 and tell me what else I have on sunday"),
+    ("add gym tomorrow and show me that day", "add gym tomorrow and show me tomorrow"),
+    ("yoga on monday, gym on tuesday, what else is that day", "yoga on monday, gym on tuesday, what else is that day"),    # which one?
+    ("what do i have that day", "what do i have that day")])
+def test_that_day_is_the_day_said_before_it(said, read):
+    assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("lunch on sunday, 1pm, with Dana, at Cafe Noir", "lunch on sunday at 1pm with Dana at Cafe Noir"),            # two events, one "with Dana"
+    ("a meeting at 10 on monday, another one at 12", "a meeting at 10 on monday, a meeting at 12"),                 # an event called "another one"
+    ("gym on sunday 6 to 7 then shower", "gym on sunday from 6 to 7 then shower"),
+    ("the plumber is coming on monday between 9 and 11", "add the plumber coming on monday between 9 and 11"),      # nothing was made
+    ("rent is due on the 1st", "add rent to my to-do list due on the 1st"),                                         # an event at midnight
+    ("yoga on monday, at 5 gym", "yoga on monday, at 5 gym"),
+    ("pick up the kids at 4 and drop them at grandma's at 5", "pick up the kids at 4 and take them to grandma's at 5"),
+    ("christmas is coming", "christmas is coming"),
+    ("who is coming on friday", "who is coming on friday"),
+    ("is rent due on the 1st", "is rent due on the 1st"),
+    ("do the laundry is due next tuesday now, update it", "do the laundry is due next tuesday now, update it")])
+def test_news_and_commas(said, read):
+    assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("piano is going to be at 5 instead of 4 on sunday", "move piano on sunday to 5"),           # renamed the lunch
+    ("piano will be at 5 on sunday", "add piano at 5 on sunday"),                                # an event called "piano will be"
+    ("the physio on monday is now an hour long", "make the physio on monday an hour long"),      # moved it to 9
+    ("rename piano to violin and move it to 5", "move piano to 5 and rename piano to violin"),   # moved the event before it too
+    ("move the standup on monday to 10 and make it an hour", "move the standup on monday to 10 and make the standup an hour"),
+    ("move it to 5 and make it an hour", "move it to 5 and make it an hour"),
+    ("I bought the milk and watered the plants", "mark buy the milk as done and mark water the plants as done"),
+    ("I bought milk and eggs", "I bought milk and eggs"),
+    ("is piano at 5 on sunday", "is piano at 5 on sunday")])
+def test_a_change_told_as_news(said, read):
+    assert repair_command_frames(said) == read
+
+
+def test_what_i_did_on_a_day_is_the_one_behind():
+    import datetime as dt
+
+    from assistant import clock
+    last = clock.today() - dt.timedelta(days=clock.today().weekday() or 7)
+    assert repair_command_frames("what did I do on monday?") == f"what did I do on {last:%B} {last.day}, {last.year}?"
+    assert repair_command_frames("what do I have on monday?") == "what do I have on monday?"
+
+
+@pytest.mark.parametrize("said, read", [
+    ("take vitamins every morning at 8 for the next month", "take vitamins every morning at 8 for a month"),   # began next month
+    ("piano every sunday at 4 starting in january", "piano every sunday at 4 starting january 1st"),
+    ("piano every sunday at 4 starting in january 5th", "piano every sunday at 4 starting in january 5th"),
+    ("what's on for the next month", "what's on for the next month")])
+def test_how_long_a_series_runs(said, read):
+    assert repair_command_frames(said) == read

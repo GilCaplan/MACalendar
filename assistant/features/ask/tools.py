@@ -171,6 +171,12 @@ def workout_line(r: dict, whole: bool = False) -> str:
             + (_and(r, "skipped", "exercises", "notes") if whole else ""))
 
 
+def _tracked(minutes: int) -> str:
+    """In hours alone: with the minutes beside them a model said "420 hours"."""
+    h, m = divmod(minutes, 60)
+    return " and ".join(f"{n} {unit}{'s' * (n != 1)}" for n, unit in ((h, "hour"), (m, "minute")) if n) or "nothing"
+
+
 def timer_line(r: dict, whole: bool = False) -> str:
     return f"{r['timer']}: {r['minutes']} minutes" + (_and(r, "sessions", "rate", "earned", "notes") if whole else "")
 
@@ -452,7 +458,7 @@ def timer_totals(db, args: dict, today) -> dict:
         if said:
             row["notes"] = list(dict.fromkeys(said))[:5]
         rows.append(row)
-    return _capped(rows)
+    return {**_capped(rows), "tracked_in_all": _tracked(sum(r["minutes"] for r in rows))}
 
 
 def assignments(db, args: dict, today) -> dict:
@@ -632,8 +638,10 @@ def day_info(db, args: dict, today) -> dict:
     rows = [{"date": h.gregorian_end.isoformat(), "day": _weekday(h.gregorian_end.isoformat()),
              "what": h.name_en, "from_the_evening_of": h.gregorian_erev_start.isoformat()}
             for h in hebrew_calendar.enumerate_holidays(start, end)]
-    day = start
-    while day <= end and (end - start).days <= 62:
+    # both ends of a Shabbat, or the start of one was told with the end of another:
+    # "starts Friday 1 January and ends Saturday 26 December" (2026-12-26)
+    day, last = start - _dt.timedelta(days=start.weekday() == 5), end + _dt.timedelta(days=end.weekday() == 4)
+    while day <= last and (end - start).days <= 62:
         for wd, at, words in ((4, observance.candle_lighting, "Shabbat starts"), (5, observance.tzeit, "Shabbat ends")):
             t = at(day, s) if day.weekday() == wd else None
             if t:
@@ -891,14 +899,20 @@ def at_the_time(db, question: str, today) -> list[str]:
     a meeting "without a clash" (T35 lab, 2026-12-22)."""
     span = days_in(question, today)
     at = next((t for t in times(question) if t < "24" and t[3:] < "60"), "")
+    q = question.lower()
+    hits = lambda r: sum(len(w) > 2 and w not in _PLAIN and bool(re.search(rf"\b{re.escape(w)}", q))                   # noqa: E731
+                         for w in re.findall(r"\w+", r["title"].lower()))
+    moving = [r for r in _event_rows(db, today, today + _dt.timedelta(days=60), "") if not all_day(r) and r["start"] and r["end"] and hits(r)] \
+        if at and _MOVE.search(question) else []
+    moving.sort(key=lambda r: (-hits(r), r["date"]))
+    if moving and not span and (beside := re.search(r"\bthe day (before|after)\b", q)):      # the day before IT is
+        span = (_dt.date.fromisoformat(moving[0]["date"]) + _dt.timedelta(days=-1 if beside[1] == "before" else 1),) * 2
     if not span or span[0] != span[1] or not at:
         return []
     day = span[0]
     rows = [r for r in _event_rows(db, day, day, "") if not all_day(r) and r["start"] and r["end"]]
     said = f"{_weekday(day.isoformat())} {day.isoformat()}"
-    q = question.lower()
-    moving = [r for r in rows if _MOVE.search(question) and any(
-        len(w) > 2 and w not in _PLAIN and re.search(rf"\b{re.escape(w)}", q) for w in re.findall(r"\w+", r["title"].lower()))]
+    moving.sort(key=lambda r: (r["date"] != day.isoformat(), -hits(r)))       # one that day first
     if moving:
         r = moving[0]
         length = max(_mins(r["end"]) - _mins(r["start"]), 0) if r["end"] > r["start"] else 60
@@ -948,14 +962,36 @@ ALSO = (
     Also("calendar", "Holidays, fasts, and when Shabbat starts and ends", day_info, lambda t: (0, 34),
          lambda r: f"{_dated(r)}: {r['what']}" + (f" (from the evening of {r['from_the_evening_of']})" if r.get("from_the_evening_of") else ""),
          r"candles?|shabb(?:at|os|es)|havdal\w*|holidays?|fast(?:s|ing| day)?|yom tov|chag|purim|pesach|passover|c?hann?ukk?ah?|sukk?ot|"
-         r"rosh hashan\w*|(?:yom )?kippur|shavuot"),
+         r"rosh hashan\w*|(?:yom )?kippur|shavuo[ts]|tisha b.?av|lag b.?a?.?omer|tu b.?(?:shvat|av)|simchat torah"),
     Also("tasks", "To-dos finished", finished, lambda t: (-30, 0), lambda r: f"{r['title']}, finished {_dated(r, 'finished')}",
          r"finish\w*|complet\w+|(?:tick|check|cross)(?:ed)? \w* ?off|(?:get|got) done|(?:have|did) i done?"),
     Also("coursework", "Open assignments, soonest first", assignments, lambda t: None, assignment_line,
          r"assignments?|homework|coursework"),
     Also("workout", "Workouts done", workouts, lambda t: (-30, 0), workout_line, r"work(?:ed|ing)? ?outs?|train(?:ed|ing)|(?:i|we) train|exercis\w+"),
-    Also("timer", "Time tracked", timer_totals, lambda t: (-((t.weekday() + 1) % 7), 0), timer_line, r"track(?:ed)?|timers?"),
+    Also("timer", "Time tracked", timer_totals, lambda t: (-((t.weekday() + 1) % 7), 0), timer_line, r"track(?:ed)?|timers?|earn(?:ed|ings?)?"),
 )
+
+
+#: a holiday asked for by name -> the calendar's own name for it
+_HOLIDAYS = {r"purim": "Purim", r"pesach|passover": "Pesach", r"c?hann?ukk?ah?": "Chanuka", r"sukk?ot": "Succos", r"rosh hashan\w*": "Rosh Hashana",
+             r"(?:yom )?kippur": "Yom Kippur", r"shavuo[ts]": "Shavuos", r"tisha b.?av": "9 of Av", r"lag b.?a?.?omer": "Lag Ba'omer",
+             r"tu b.?shvat": "Tu B'shvat", r"tu b.?av": "Tu B'av", r"simchat torah": "Shmini Atzeres"}
+
+
+def _holiday(db, question: str, today) -> list[str]:
+    """The next one of a holiday asked for by name. The rows ahead stop after five
+    weeks, and "when is Purim" was answered with "ask a calendar" (2026-12-26)."""
+    named = [name for words, name in _HOLIDAYS.items() if re.search(rf"\b(?:{words})\b", question, re.I)]
+    rows = day_info(db, {"from": today.isoformat(), "to": (today + _dt.timedelta(days=400)).isoformat()}, today)["rows"] if named else []
+    return [f"- the next {n}: {ALSO[0].line(r)}" for n in named if (r := next((r for r in rows if r["what"] == n), None))]
+
+
+def _asks_about(db, a: Also, question: str) -> bool:
+    if re.search(rf"\b(?:{a.words})\b", question, re.I):
+        return True
+    # "how did my squats go": an exercise by its name is about the workouts
+    return a.tab == "workout" and any(re.search(rf"\b{re.escape(w)}(?:e?s)?\b", question, re.I)
+                                      for x in db.get_workout_exercises() for w in [x["name"].rstrip("s")] if len(w) > 3)
 
 
 def _also(db, on: set, today) -> list[str]:
@@ -967,13 +1003,17 @@ def _also(db, on: set, today) -> list[str]:
     return [x for a in ALSO if a.tab in on for x in _also_said(db, a, None, today)]
 
 
-def _also_said(db, a: Also, span, today) -> list[str]:
+def _also_said(db, a: Also, span, today, whole: bool = False) -> list[str]:
     days = a.days(today)
     if days is None:
         return _rows_said(a.about, a.read(db, {}, today)["rows"], a.line)
     start, end = span or (today + _dt.timedelta(days=days[0]), today + _dt.timedelta(days=days[1]))
     rows = [r for r in a.read(db, {"from": start.isoformat(), "to": end.isoformat()}, today)["rows"] if r.get("minutes", 1) or a.tab != "timer"]
-    return _rows_said(f"{a.about}, {days_said(start, end)}", rows, a.line)
+    line = (lambda r: a.line(r, whole=True)) if whole and a.tab in ("workout", "timer") else a.line      # the sets, and what was earned
+    said = _rows_said(f"{a.about}, {days_said(start, end)}", rows, line)
+    if a.tab == "timer" and len(rows) > 1:              # added up here: a model put the money in with the minutes
+        said.append(f"- all of them together: {_tracked(sum(r['minutes'] for r in rows))}")
+    return said
 
 
 def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
@@ -982,11 +1022,13 @@ def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
     twice" of five. A tab that is off is said to be off: it made up the hours."""
     out: list[str] = []
     for a in ALSO:
-        if not re.search(rf"\b(?:{a.words})\b", question, re.I):
+        if not _asks_about(db, a, question):
             continue
         if tabs.get(a.tab, DEFAULT_TABS[a.tab]):
             span = days_in(question, today)
-            out += _also_said(db, a, span, today)
+            out += _also_said(db, a, span, today, whole=True)
+            if a.tab == "calendar" and not span:
+                out += _holiday(db, question, today)
             if a.tab == "tasks" and span:                # on a Sunday, what was finished on Friday is not "nothing"
                 week = {"from": str(span[0] - _dt.timedelta(days=7)), "to": str(span[0] - _dt.timedelta(days=1))}
                 out += ["In the week before that, so not in those days: " + ("; ".join(map(a.line, finished(db, week, today)["rows"])) or "none")]

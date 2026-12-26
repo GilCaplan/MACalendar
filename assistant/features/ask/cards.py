@@ -149,13 +149,17 @@ def made(kind: str, rows: list[dict], span: str, today: _dt.date, db=None) -> di
             "groups": groups, "left": len(rows) - len(kept)}
 
 
+#: "good morning, how are you?" was answered with the week's ten events under it
+_HELLO = re.compile(r"^(?:\W*(?:hi|hey|hello|good (?:morning|afternoon|evening|night)|how are you(?: doing)?(?: today)?|thank(?:s| you)(?: so much| a lot)?|there))+\W*$", re.I)
+
+
 def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]], today: _dt.date,
           question: str = "") -> dict | None:
     """The list for one answer. `asked` is its SHOW line; `found` is
     [(tool, args, result)], what its tools returned, used when there is none. A
     day the QUESTION names wins over the days either of them chose, and what
     it names over everything else on those days."""
-    if asked and asked["kind"] == "nothing":
+    if asked and asked["kind"] == "nothing" or _HELLO.match(question):
         return None
     look = [(n, a, got) for n, a, got in reversed(found) if n in _tools.TOOLS and _tools.TOOLS[n].card]
     kind = asked["kind"] if asked else _tools.TOOLS[look[0][0]].card if look else ""
@@ -233,6 +237,8 @@ def said(asked: dict | None, card: dict | None) -> str:
         return "; ".join(words) + "."
     out = card["count"] + (f", {card['span']}" if card["span"] else "") + "."
     most = max(card["groups"], key=lambda g: len(g["rows"]))
+    if card["kind"] == "todos":
+        out += f" The first: {', '.join(r['title'] for _, r in rows[:3])}."
     if card["kind"] == "events" and len(card["groups"]) > 1 and len(most["rows"]) > 1:
         out += f" The fullest day is {most['title']}, with {len(most['rows'])}."
     return out
@@ -244,10 +250,15 @@ def in_a_sentence(text: str, card: dict | None) -> str:
     to is said here."""
     lines = text.split("\n")
     kept = [x for x in lines if not re.match(r"\s*(?:[*+\-\u2022]|\d+[.)])\s", x)]
+    if card and kept == lines:                          # the list promised and never written (Hebrew, 2026-12-26)
+        return re.sub(r"(?mi)^[^\n]*\b(?:following|these)\b[^\n]*:[ \t]*(?=\n[ \t]*\n|\s*\Z)", lambda m: said(None, card), text, count=1)
     if not card or len(lines) - len(kept) < 2:
         return text
     left = "\n".join(kept).strip()
-    return left if left and not left.endswith(":") else said(None, card)
+    if not left or left.endswith(":"):
+        return said(None, card)
+    # "you have the following events:" with more after it: what followed is said in its place
+    return re.sub(r"(?m)^[^\n]*\b(?:following|these)\b[^\n]*:$", lambda m: said(None, card), left, count=1)
 
 
 #: "Monday, 2031-03-03" and its like, brackets and all

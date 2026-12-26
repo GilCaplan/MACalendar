@@ -45,6 +45,7 @@ Two jobs, and they were in two different places before this folder existed:
    |  coalesce.py      |  several queued recordings -> ONE input
    |  repair.py        |  spoken noise, command frames, vocabulary fixes,
    |                   |  false starts, uncertain words
+   |  follow_up.py     |  "it" -> the name of the last thing touched
    +-------------------+
           |
           v      state.text, state.corrections, state.needs_edit
@@ -91,6 +92,21 @@ Reads `state.raw_text`, `state.source`, `state.supports_edit`; writes
 - what it is **not** confident about is surfaced: as `needs_edit` when the
   client can show an editor and the setting asks for one, as advisory
   `uncertain_words` otherwise
+
+## follow_up.py — what "it" is (2026-12-26)
+
+"Make it 5", "sorry, I meant wednesday", "it's at the clinic", "mark it as done"
+and "delete it" within ten minutes of the last thing touched are rewritten with
+its name, in the form the later stages already read ("move eye test to 5"). The
+exact row goes to the actions as `context.meant`, so a second entry of that name
+is never the one changed. A sentence it does not know keeps its "it", and
+validate says what is out of reach instead of filing it as a new to-do. With
+nothing touched lately no sentence changes, so no board row does.
+
+"Them" and "both" are every row the last command touched (`context.group`), "same
+time on thursday" is the event again on that day, "also eggs" goes on with an add
+and "and tuesday?" with a question. "Delete eye test and yoga" becomes two requests
+only when both names are on the calendar or a list and the whole is not.
 
 The vocabulary is hand-curated and lives outside the repo in
 `~/.assistant_tools/`. Writing junk into it quietly degrades the assistant, so

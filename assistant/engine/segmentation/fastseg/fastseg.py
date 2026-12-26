@@ -28,6 +28,7 @@ import os
 import re
 
 from assistant.intent.amounts import AMOUNT as _AMOUNT
+from assistant.intent.amounts import AT_THE_CLOCK, HOUR_SAID, MINUTES_SAID
 from assistant.intent.now_word import NOW_RE as _NOW_WORD_RE
 
 _NOW_PATTERN = _NOW_WORD_RE.pattern
@@ -67,6 +68,12 @@ _COUNTWORD = (r"a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twe
 #: because "between 2 and 4" is unambiguous while a loose "2" is not.
 _RANGEEND = (rf"(?:\d{{1,2}}(?::\d{{2}})?\s*(?:am|pm|a\.m\.|p\.m\.)?"
              rf"|noon|midday|midnight|{_HOURWORD})")
+
+#: "9pm to 1am", "10 at night until 6 in the morning": a range past midnight,
+#: both halves of the day said. It needs no "from": nothing else reads this way.
+OVERNIGHT = (r"(?:(?:from|between)\s+)?(\d{1,2})(?::(\d{2}))?\s*(?:pm\b|p\.m\.|in\s+the\s+evening\b|at\s+night\b)"
+             r"\s*(?:to|until|till|and|through|-|\u2013)\s*"
+             r"(?:(\d{1,2})(?::(\d{2}))?\s*(?:am\b|a\.m\.|in\s+the\s+morning\b)|midnight\b)")
 
 #: One time IN A LIST of times (§8.1): a clock with the words it is spoken with
 #: ("6 in the evening", "8 o'clock"), or a part of the day said as a time
@@ -144,6 +151,9 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
     (r"\b\d{1,2}\.\d{2}\s*(?:am|pm|a\.m\.|p\.m\.)?(?!\w)", "clock"),
     (r"\b\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.)(?!\w)", "clock"),
     (r"\b(?:half\s+past|quarter\s+past|quarter\s+to)\s+\w+\b", "clock"),
+    (rf"\b(?:{MINUTES_SAID})(?:\s+minutes)?\s+past\s+(?:{HOUR_SAID})\b", "clock"),
+    (rf"{AT_THE_CLOCK}(?:{MINUTES_SAID})(?:\s+minutes)?\s+to\s+(?:{HOUR_SAID})\b(?!:)", "clock"),
+    (rf"\bhalf\s+(?:{HOUR_SAID})\b(?!\s*(?:[:-]|of\b|hour|day|minute))", "clock"),
     (r"\b(?:noon|midday|midnight)\b", "clock"),
     (r"\bat\s+(?:first\s+thing|lunchtime|dinnertime)\b", "clock"),
     # "now" said as a time IS a clock — the present minute (Gil, 2026-09-30),
@@ -159,7 +169,9 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
     (rf"\bthis\s+coming\s+(?:{_WEEKDAY})\b", "date"),
     (rf"\bon\s+(?:the\s+)?(?:{_WEEKDAY})\b", "date"),
     (rf"\b(?:{_WEEKDAY})\b", "date"),
-    (rf"\b(?:{_MONTH})\s+\d{{1,2}}(?:st|nd|rd|th)?\b", "date"),
+    # "5 january 15:20": the day before the month, and never the hour after it
+    (rf"(?<!at )\b\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{_MONTH})\b", "date"),
+    (rf"\b(?:{_MONTH})\s+\d{{1,2}}(?:st|nd|rd|th)?\b(?!:\d|\s?[ap]m\b)", "date"),
     (r"\bthe\s+\d{1,2}(?:st|nd|rd|th)\b", "date"),
     (r"\bin\s+(?:a|an|one|two|three|four|five|\d+)\s+(?:day|week|month)s?\b", "date"),
     # "two weeks from now", "a week from today". Generalised from the original
@@ -185,6 +197,7 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
     #     left "from 3" in the action and "to 4pm" as the whole time.
     (rf"\b(?:from|between)\s+{_RANGEEND}\s+(?:to|until|till|and|through|thru)\s+"
      rf"{_RANGEEND}\b", "range"),
+    (rf"\b{OVERNIGHT}", "range"),
 
     # --- CLOCK + half of day as ONE span. Two refs before this, so the digit
     #     stranded in the action AND "in the morning" read as a DAY, which
@@ -782,6 +795,11 @@ _BACK_REFERENCE = re.compile(
     r"\s+(?:it|that|this|them)\b", re.I)
 
 
+#: ...but taking them somewhere at an hour of its own is another thing to do: "pick up
+#: the kids at 4 and drop them at grandma's at 5" lost its second half (2026-12-26)
+_CARRIED_ON = re.compile(r"^(?:(?:so|and|then|just|please)\s+)*(?:take|drop)\s+(?:it|that|this|them)\s+(?:off\s+|back\s+|over\s+|round\s+)?(?:to|at)\s+"
+                         r"(?!(?:my|the)\s+(?:list|calendar|schedule|to-?\s?dos?)\b).*\b(?:at|by)\s+\d", re.I)
+
 #: A statement then "put it on the calendar": "<day> is the big game, put it on
 #: the calendar" / "the big game is <day>, add it to my calendar". The rejoin
 #: makes it ONE ask (above); its TITLE is the statement's subject, not the
@@ -812,7 +830,7 @@ def _rejoin_back_references(text: str, pieces: list[str]) -> list[str]:
     out: list[str] = []
     at: list[tuple[int, int]] = []
     for piece, (s, e) in zip(pieces, spans):
-        if out and _BACK_REFERENCE.match(piece.strip()) and e > s and at[-1][1] > at[-1][0]:
+        if out and _BACK_REFERENCE.match(piece.strip()) and not _CARRIED_ON.match(piece.strip()) and e > s and at[-1][1] > at[-1][0]:
             ps = at[-1][0]
             out[-1], at[-1] = text[ps:e], (ps, e)
         else:
@@ -1495,6 +1513,10 @@ def _expand_enumerations(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
         # time AS SPOKEN rather than as punctuated.
         lead = re.match(r"(at|on|from|by|for)\s+", parts[0], re.I)
         prep = lead.group(1) + " " if lead else ""
+        # "three meetings at 9, 11 and 2": each of the three is a meeting
+        action = re.sub(rf"\b(?:{len(parts)}|{_HOURWORD.split('|')[len(parts) - 1] if len(parts) <= 12 else len(parts)})\s+(\w{{3,}}?)(?:(?<=ss|sh|ch)es|s)\b", r"\1", action, count=1, flags=re.I)
+        # and "meetings on monday at 11" alone asks what is on
+        action = re.sub(r"\b(meeting|call|lesson|session|appointment|interview|class)(?:es|s)$", r"\1", action, flags=re.I)
         for part in parts:
             if prep and not re.match(r"(at|on|from|by|for)\s+", part, re.I):
                 part = prep + part

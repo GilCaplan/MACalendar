@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+from dataclasses import replace
 
 from assistant.engine.decompose_validate.resolve import week_on_if_gone
 from assistant.engine.decompose_validate.targeting import _CREATE_VERB
@@ -29,6 +30,7 @@ from assistant.engine.decompose_validate.text_helpers import unsupported_cadence
 
 #: "now" said as a time — one definition with its vetoes ("for now", "two
 #: weeks from now", "now that" …), shared with the tagger and FastRule.
+from assistant.intent.lead_time import COUNTS_BACK  # noqa: E402
 from assistant.intent.now_word import says_now as _says_now  # noqa: E402
 
 _JUNK_TITLES = {"task", "tasks", "todo", "event", "events", "reminder",
@@ -201,13 +203,110 @@ def _states_its_end(spoken: str) -> bool:
             or bool(_STATED_END.search(spoken)) or bool(resolve_duration(spoken)))
 
 
-def _rule_series_default_end(state, intent) -> None:
+def _rule_days_joined(state, item, intent, today) -> None:
+    """One thing over several days, whoever built it: "Lena is visiting from
+    January 18 to 21" went to the model, which has no field for a last day, and
+    was booked on the 18th alone (2026-12-25). The rules' own reading fills the
+    same fields (`rule_parser._fill_slots`)."""
+    if getattr(intent, "several_days", False) or getattr(intent, "recurrence", None):
+        return
+    from assistant.engine.decompose_validate import resolve as _resolve
+    from assistant.intent import day_range as _day_range
+    words = item.spoken() or state.text or ""
+    days = _day_range.ahead(words, today)
+    if not days:
+        return
+    rest = f"{words[:days.start]} {words[days.end:]}"
+    clock = _resolve.resolve(rest, today, rest).get("start_time")
+    was = str(intent.date)
+    intent.date, intent.recur_until, intent.recurrence = days.first.isoformat(), days.last.isoformat(), "daily"
+    if not clock:
+        intent.start_time, intent.end_time, intent.several_days = "00:00", "23:59", True
+    if item.slots is not None:       # the words' own values, which the judge compares with
+        item.slots.update({f: getattr(intent, f) for f in ("date", "start_time", "end_time", "recurrence", "recur_until")})
+    state.add_fix("validate", "days_joined", was, f"{intent.date} to {intent.recur_until}",
+                  note="every day the words name")
+
+
+def _rule_each_day_listed(state, item, intent, today, now) -> None:
+    """"Gym on monday and wednesday at 7am" is two of them; one was booked, on the
+    last day named, and nothing said about the other (2026-12-26). Only for a
+    command that asks for one thing: with more, which one the days are for is
+    segmentation's to say."""
+    from assistant.intent import day_range as _day_range
+    field = "date" if hasattr(intent, "date") else "due_date"
+    if len(state.items) != 1 or getattr(intent, "recurrence", None):
+        return
+    from assistant.engine.decompose_validate.resolve import resolve_date
+    start = getattr(intent, "start_time", None)
+    days = sorted({week_on_if_gone(d, day, start, now) or day for d in _day_range.listed(state.text or "")
+                   if (day := resolve_date(d, today))})
+    if len(days) < 2:
+        return
+    state.add_fix("validate", "each_day_listed", str(getattr(intent, field)), ", ".join(days), note="every day the words list")
+    setattr(intent, field, days[0])
+    if title := getattr(intent, "title", None):
+        intent.title = _day_range.without_last_day(title) or title
+    elif titles := getattr(intent, "titles", None):         # "pay rent and the 15th"
+        intent.titles = [_day_range.without_last_day(t) or t for t in titles]
+    for n, day in enumerate(days[1:], 2):
+        state.items.append(replace(item, id=f"{item.id}-{n}", slots=dict(item.slots or {}), labels=dict(item.labels),
+                                   intent=intent.model_copy(update={field: day})))
+
+
+_SAYS_AN_END = re.compile(r"\b(?:until|till|til|through|thru|to|for|end(?:s|ing)?|by|next|up)\b|\d\s*(?:times|weeks|days|months)", re.I)
+
+
+#: "move yoga tomorrow to 9pm", "push the call on monday by an hour": what comes before the "to"
+_BEFORE_THE_TO = re.compile(r"\b(?:move|push|shift|change|reschedule|bring|postpone|switch)\s+(?P<what>.+?)\s+(?:(?:to|by|for)\b|(?=(?:an?|one|two|three|half|\d+)\s+(?:an?\s+)?(?:hour|minute|min)))(?P<to>.*)$", re.I)
+
+
+def _the_day_it_is_on(state, item, intent, now) -> bool:
+    """A day said right after the name is the day the event is ON, not where it goes:
+    "move my last event tomorrow to 9pm" moved another event to tomorrow (2026-12-26)."""
+    from assistant.engine.decompose_validate.resolve import resolve_date
+    from assistant.engine.segmentation.fastseg.fastseg import find_time_refs
+    m = _BEFORE_THE_TO.search((state.text if len(state.items) == 1 else item.text) or "")
+    refs = find_time_refs(m["what"]) if m and intent.new_date and not intent.match_date else []
+    if not refs or refs[-1].end < len(m["what"].rstrip()) or not refs[-1].start:
+        return False
+    day = resolve_date(m["what"][refs[-1].start:], now.date())
+    if not day or day != intent.new_date:
+        return False
+    said = m["what"][refs[-1].start:].lower().strip()
+    intent.match_title = re.sub(rf"\s+(?:on\s+)?{re.escape(said)}$", "", intent.match_title or "", flags=re.I)
+    intent.match_date, intent.new_date = day, resolve_date(m["to"], now.date())
+    state.add_fix("validate", "moved_to_the_coming_one", "", day, note="the day says which one")
+    return True
+
+
+def _rule_moved_to_the_coming_one(state, item, intent, now) -> None:
+    """"Move piano to friday", said on a Friday, is the next one: it went to today,
+    at an hour already gone (2026-12-26). An hour still to come keeps today."""
+    from assistant.engine.decompose_validate.resolve import week_on_if_gone
+    if hasattr(intent, "new_date") and _the_day_it_is_on(state, item, intent, now):
+        return
+    field = "new_date" if hasattr(intent, "new_date") else "new_due_date"
+    m = re.search(r"\bto\s+(?!this\b).*", (state.text if len(state.items) == 1 else item.text) or "", re.I)
+    was = getattr(intent, field, None)
+    if m and (day := week_on_if_gone(m[0], was, getattr(intent, "new_start_time", None) or "00:00", now)):
+        setattr(intent, field, day)
+        state.add_fix("validate", "moved_to_the_coming_one", str(was), day, note="the day named is today's, a week on")
+
+
+def _rule_series_default_end(state, intent, item=None) -> None:
     """A SERIES WITH NO END GETS A DEFAULT ONE (DEVQA Q57, Gil 2026-09-26:
     *"there should be an end limit, a default"* — daily 2 weeks, weekly 8
     weeks, monthly 12 months, yearly 10 years, each a setting). A stated end
     ("until …", "through …") always wins; this fills only an empty one, on
     what the ENGINE builds — a series made by hand in the app is untouched."""
     cadence = getattr(intent, "recurrence", None)
+    slots = getattr(item, "slots", None) or {}
+    if (cadence and getattr(intent, "recur_until", None) and slots.get("built_by") == "model"
+            and not slots.get("recur_until") and not _SAYS_AN_END.search(item.spoken())):
+        # "gym every other tuesday at 6pm": the model put its end five days on (2026-12-25)
+        state.add_fix("validate", "invented_end", intent.recur_until, "", note="no end was said")
+        intent.recur_until = None
     if not cadence or getattr(intent, "recur_until", None) or not getattr(intent, "date", None):
         return
     from assistant.event_defaults import series_count, series_default_until
@@ -424,6 +523,28 @@ _MUTATE_VERBS = frozenset({
 })
 
 
+#: a command that OPENS by taking away or moving something already booked. "Move",
+#: "change" and the like only with where to: "move furniture at 5pm" is an event.
+_ABOUT_A_BOOKED_ONE = re.compile(
+    r"^\s*(?:(?:please|ok(?:ay)?|hey|(?:can|could|would|will)\s+you|i\s+(?:want|need)\s+to)[,\s]+)*"
+    r"(?:(?:delete|cancel|remove|erase|skip|reschedule|postpone|rename|retitle|shorten|extend|lengthen)\b"
+    r"|(?:move|change|push|shift|delay|bring)\s+\S.*\s(?:to|by|back|earlier|later|forward)\b)", re.I)
+
+
+#: those of them that are no errand: "cancel the gym membership" is, "delete the parent evening" is not
+_NO_ERRAND = re.compile(r"\W*(?:\w+\W+){0,3}?(?:delete|erase|skip|reschedule|postpone|rename|retitle)\b", re.I)
+
+
+def books_instead(text: str, action: str) -> bool:
+    """Would this reading MAKE something for words that change or remove it?
+    "Delete the parnt evening" matched nothing, and the model's second reading
+    put an event, or a to-do, of that name in (2026-12-25). "I couldn't find
+    it" is the answer then."""
+    if not _ABOUT_A_BOOKED_ONE.match(text or ""):
+        return False
+    return action == "create_event" or (action == "create_todo" and bool(_NO_ERRAND.match(text)))
+
+
 def _verb_pattern(words) -> re.Pattern:
     r"""A word-boundary alternation over `words`. A space in a phrase becomes
     ``\s+``, so "check off" still matches "check  off"."""
@@ -455,6 +576,118 @@ def _mutates(text: str) -> bool:
     return bool(pattern.search(text))
 
 
+_CHANGED = (r"(?:cancel|delet|remov|eras|clear|drop|mov|chang|reschedul|postpon|shift|push|renam"
+            r"|finish|complet|mark|tick)[a-z]*\b")
+#: The verb is there and nobody told us to do it: denied, weighed, or asked about.
+_NOT_TOLD = re.compile(
+    r"(?<!why )\b(?:don['’]?t|do\s+not|didn['’]?t|did\s+not|won['’]?t|shouldn['’]?t|haven['’]?t|never|not\s+going\s+to)\s+"
+    rf"(?:(?:i|we|you|want|wanna|need|have|think|should|actually|please|really|ever|even|yet|to)\s+)*{_CHANGED}"
+    rf"|\b(?:should|shall)\s+(?:i|we)\s+(?:just\s+)?{_CHANGED}"
+    rf"|\b(?:i|we)\s+(?:might|may)\s+(?:have\s+to\s+|need\s+to\s+)?{_CHANGED}"
+    rf"|\b(?:thinking\s+(?:of|about)|if\s+(?:i|we))\s+{_CHANGED}"
+    r"|^\s*(?:(?:so|hey|ok|okay|wait)[,\s]+)*(?:(?:did|has|was|were)\s+[^\s,.;]+|who|why(?!\s+don)|have\s+(?:i|you|we|they)|when\s+(?:did|was|were|has))\b"
+    rf"(?:\s+[^\s,.;]+){{0,6}}?\s+{_CHANGED}"
+    r"|^\s*(?:is|are)\s+(?:[^\s,.;]+\s+){1,6}?(?:cancell?|delet|remov|mov|postpon|reschedul)ed\b", re.I)
+
+
+def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
+    """A change needs to be TOLD. "Don't cancel yoga", "did I cancel yoga" and
+    "I might cancel yoga" each deleted it: the verb was read and the words
+    around it were not (2026-12-26). A second clause that does say what to do
+    ("don't cancel yoga, move it to 5") is still done."""
+    text = (state.text if only else item.text) or ""
+    m = _NOT_TOLD.search(text)
+    if not m:
+        return False
+    rest = re.split(r"[,.;?!]|\b(?:but|just|instead|and|so)\b", text[m.end():], maxsplit=1)
+    if len(rest) > 1 and _mutates(rest[1]):
+        return False
+    state.add_fix("validate", "only_when_told", action, "", note="the words do not ask for the change")
+    item.intent, item.blocked = None, "you didn't ask me to change it"
+    return True
+
+
+_ALL = r"(?:all|every|each)\s+(?!day\b|hands\b|week\b|month\b)"
+#: The words ask for every one of a series. Any day, week or limit in them means a part
+#: of it, which is left to the one that was named: deleting is not guessed at.
+_WHOLE_SERIES = re.compile(
+    r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*(?:cancel|delete|remove|erase|drop|move|change|shift|push|bring|rename|reschedule|make|start|end)\s+"
+    rf"(?:{_ALL}\S|(?:(?:the|my)\s+)?(?:whole|entire)\s+\S|(?:(?:the|my)\s+)?\S.*?\s+series\b)|^\s*from\s+now\s+on\b|\bfrom\s+now\s+on\s*[.!]?\s*$", re.I)
+_PART_OF_IT = re.compile(
+    r"\b(?:today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|weekends?|weekdays?|weeks?|months?|years?|until|till|through|before|after|since|between|except|but"
+    r"|january|february|march|april|may|june|july|august|september|october|november|december|\d+(?:st|nd|rd|th))\b", re.I)
+
+
+def _rule_the_whole_series(state, item, action: str, intent, only: bool) -> None:
+    """"Cancel all yoga classes" took one off the calendar and left the rest (2026-12-26, Q98)."""
+    text = (state.text if only else item.text) or ""
+    if action not in ("update_event", "delete_event"):
+        return
+    from assistant import clock
+    from assistant.intent.day_range import part
+    if intent.match_title and (days := part(text, clock.today(), action == "update_event")):
+        first, last, words = days
+        name = re.sub(r"^(?:all|every)\s+(?:(?:of|the|my)\s+)*", "", re.sub(re.escape(words), "", intent.match_title, flags=re.I).strip(), flags=re.I)
+        intent.within, intent.match_date = (first.isoformat(), last.isoformat()), None
+        intent.match_title = re.sub(r"\s+(?:this|next)\s+(?:week|weekend|month)$", "", name, flags=re.I) or intent.match_title
+        if getattr(intent, "new_date", None) and not re.search(r"\bto\s+(?:the\s+)?\S*(?:day|\d(?:st|nd|rd|th))\b", text, re.I):
+            intent.new_date = None                      # the day read out of "next week"
+        state.add_fix("validate", "the_whole_series", "", str(intent.match_title), note=f"looked for in {words}")
+        return
+    if _WHOLE_SERIES.search(text) \
+            and not intent.match_date and (getattr(intent, "new_date", None) or not _PART_OF_IT.search(text)):
+        intent.whole_series = True
+        state.add_fix("validate", "the_whole_series", "", str(intent.match_title or ""), note="every one from today on")
+
+
+_PLEASE = r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*"
+#: Asked for plainly, and more than one change to one record can do. Each was tried
+#: on whatever fitted best: "swap piano and yoga" renamed the piano lesson (2026-12-26).
+_CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
+    (r"(?:swap|switch)\s+(?:around\s+)?\S.*?\s(?:and|with)\s+\S", "I can't swap two events. Say when each one should be"),
+    (r"(?:undo|revert|take)\s+(?:that|it|this|the\s+last\b.*)(?:\s+back)?\s*[.!?]*$", "I can't undo by voice. Use Revert on that command"),
+    (r"(?:move|push|shift|reschedule|postpone|bump)\s+(?:everything|(?:all|both)\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?))\b(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)",
+     "I move one event at a time. Say which one"),
+    (r"(?:move|push|shift|reschedule|postpone|bump)\s+all\s+(?:(?:of|the|my|today['\u2019]?s|tomorrow['\u2019]?s)\s+)*(?:tasks?|to-?\s?dos?)\b", "I move one to-do at a time. Say which one"),
+    (r"stop\s+repeating\s+\S", "Say \"delete the … series\" and I'll take off every one from today on"),
+    (r"(?:delete|cancel|clear|remove|erase|wipe)\s+(?:everything\b|all\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?|plans)\b(?!\s+(?:with|about|for|called)\b)|my\s+(?:(?:whole|entire)\s+)?(?:schedule|calendar|day|week|morning|afternoon|evening)\b(?!\s+(?:event|entry|item|meeting|appointment|call|class)\b))"
+     r"(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)", "I delete one event at a time. Say which one")))
+
+
+#: the same for something new: a to-do called "timer", or one due the day before today
+_CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) for p, why in (
+    (r"(?:i|we)\s+(?:can['\u2019]?t|cannot|won['\u2019]?t\s+be\s+able\s+to|can\s+not)\s+(?:make\s+it\s+to|make|come\s+to|go\s+to|attend)\s+\S(?!.*\b(?:take|cancel|delete|remove|move|reschedule|push)\b)",
+     "it stays on your calendar. Say \"cancel\" and its name to take it off"),
+    (r"(?:set|start)\s+(?:a|an|the)\s+(?:\S+\s+){0,3}?timer\b(?:\s+(?:for|of)\s+[^,.;]*)?[.!]?\s*$", "I can't start a timer by voice. Use MACTimer"),
+    (r"remind\s+me\s+(?:(?:the|a|an|one|two|three|four|\d+)\s+)?(?:hours?|days?|nights?|evening|morning|weeks?)\s+before\s+(?:the|my|our)\s+\S.*?\s+to\s+\S",
+     "I can't count back from an event yet. Say the day to remind you"),
+    (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
+     "I can't count back from an event yet. Say the day and hour to remind you"),
+    (None, "I can't count back from an event yet. Say the day and hour to remind you"),
+    (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
+    # each was booked, or filed as a to-do called by the whole sentence (2026-12-26)
+    (r"invite\s+\S+(?:\s+(?:and\s+)?\S+){0,3}?\s+to\s+(?:the|my|our)\s+(?!.*(?:\d|day\b|tonight|tomorrow|\b(?:next|this)\b))\S", "I can't invite someone to an event by voice. Open it to add them"),
+    (r"split\s+(?:the|my|our)\s+\S.*?\s+(?:into|in)\s+(?:two|three|half|\d)\b(?!.*\b(?:tasks?|to-?dos?|lists?)\b)", "I can't split an event. Add the second one and say when it is"),
+    (r"make\s+(?:the|my|our)?\s*\S+(?:\s+\S+){0,3}?\s+(?:a\s+(?:bit|little)\s+)?(?:earlier|later)\s*[.!]?\s*$", "I need the new time. Say \"move\", its name and the hour"),
+    (r"(?:(?:i['\u2019]?m|i\s+am|we['\u2019]?re|we\s+are)\s+)?running\s+(?:a\s+(?:bit|little)\s+)?late\b(?!.*\b(?:tell|text|call|email|message|let)\b)", "I changed nothing. Say \"move\", its name and the new hour"),
+    # what `ingest/follow_up` could not turn into a change: each was a to-do or an
+    # event called "it blue", "make it 5", "invite noa to it" (2026-12-26)
+    (r"(?:make|set|have)\s+(?:it|that)\s+(?:to\s+)?(?:repeat|recur|daily|weekly|monthly|yearly|every|each)\b", "I can't make it repeat by voice. Open it and set Repeat"),
+    (r"(?:invite|add)\s+\S+(?:\s+(?:and\s+)?\S+){0,3}?\s+to\s+(?:it|that)\s*[.!]?\s*$", "I can't add to an event by voice. Open it to do that"),
+    (r"(?:add|write|put|leave)\s+(?:a\s+)?notes?\s+(?:to|on|for)\s+(?:it|that)\b", "I can't write a note by voice. Open it to add one"),
+    (r"(?:(?:no|actually|sorry|that['\u2019]?s\s+wrong)[\s,]+)*(?:(?:make|change|set|turn|swap|switch)\s+it|make\s+that)\b(?!\s+(?:up\b|to\s+(?!\d)[a-z]))", "I couldn't tell what to change. Say its name and what it should be")))
+
+
+def _rule_more_than_one_change(state, item, action: str, only: bool) -> bool:
+    text = (state.text if only else item.text) or ""
+    why = next((w for p, w in (_CANNOT_ADD if action.startswith("create_") else _CANNOT) if p.search(text)), None)
+    if why is None:
+        return False
+    state.add_fix("validate", "more_than_one_change", action, "", note=why)
+    item.intent, item.blocked = None, why
+    return True
+
+
 def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
     """A question must never MOVE or DELETE anything.
 
@@ -479,9 +712,15 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
     for item, action, intent in pairs:
         if item.intent is None or not action:
             continue
+        if _rule_more_than_one_change(state, item, action, len(pairs) == 1):
+            continue
         if not action.startswith(("update_", "delete_", "complete_")):
             continue
-        text = (item.text or "").strip()
+        if _rule_only_when_told(state, item, action, len(pairs) == 1):
+            continue
+        _rule_the_whole_series(state, item, action, intent, len(pairs) == 1)
+        # the front door's item is its title alone: "mark DO the laundry as done" is no question
+        text = ((state.text if len(pairs) == 1 else item.text) or "").strip()
         asks = bool(text.endswith("?")) or bool(_QUESTION_START.match(text))
         if not asks or _mutates(text) or _CREATE_VERB.search(text):
             continue

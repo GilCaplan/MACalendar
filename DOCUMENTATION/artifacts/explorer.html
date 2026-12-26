@@ -1,7 +1,7 @@
 <html data-theme="dark">
 <meta charset="utf-8">
 <title>The Engine — Explorer</title>
-<meta name="checked-at" content="df716208">
+<meta name="checked-at" content="545c83f5">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <style>
   :root {
@@ -1753,7 +1753,7 @@
       view: "system", tag: "the thesis", name: "the brain", rl: "◆ one brain", title: "One brain",
       z: [352, 256, 1.9],
       sum: `<p>One engine has the last word: the main computer's. <strong>Every device also carries an engine of its own</strong> &mdash; the phone answers first and the main computer re-checks it; another computer uses its own only when the main computer cannot be reached.</p>
-    <p class="figs">16 actions · 10 of them reachable by rule alone · twenty named rules · a test suite</p>`,
+    <p class="figs">16 actions · 10 of them reachable by rule alone · 26 named rules · a test suite</p>`,
       more: `<h3>How one command becomes an answer</h3>
     <p>Read straight through for the story; the engine view has each component's own mechanics.</p>
     <ol>
@@ -1772,7 +1772,7 @@
       each of those into atomic pieces.</li>
       <li><strong>Read each piece.</strong> Every atomic piece goes back to FastRule first; the model is
       asked only about the pieces the rules could not read, grounded on that piece's own words.</li>
-      <li><strong>Check the fields.</strong> Twenty named rules run on the finished objects &mdash; and
+      <li><strong>Check the fields.</strong> 26 named rules run on the finished objects &mdash; and
       the observance gate, on what the assistant itself books.</li>
       <li><strong>Save what is ready.</strong> On a live command, whatever the rules built and the judge
       has no complaint about is saved before the model reads the rest, so the first events appear in
@@ -2232,9 +2232,9 @@ series_id   NULL
     teaching &ldquo;remind me to&rdquo; as one person&rsquo;s alias on the word
     &ldquo;rewind&rdquo; rewrote &ldquo;rewind the video to the start&rdquo; for
     them, and helped nobody else.</p>
-    <p class="figs">stop word → cleanup → command words → false start → vocabulary → the doubt gate</p>`,
-      more: `<svg viewBox="0 0 380 280" role="img" aria-label="Six steps in order, each narrowing the transcript: the stop keyword, spoken noise, the command frame and misspelled command words and days, the false-start filter, the personal vocabulary, and the doubt gate. The first four are generic; the vocabulary is personal. Two worked lines: the first loses its opener and trailing hedge; the second shows a personal term whose word boundaries the speech model moved, bar rista course, put back as barista course. A side note marks this as the only person-specific stage, and marks that an ignored false start is never remembered.">
-  <text x="0" y="8" font-size="7" letter-spacing="1" fill="var(--muted)">SIX STEPS, IN ORDER &#183; GENERIC FIRST, PERSONAL LAST</text>
+    <p class="figs">stop word → cleanup → command words → false start → vocabulary → what “it” is → the doubt gate</p>`,
+      more: `<svg viewBox="0 0 380 305" role="img" aria-label="Seven steps in order, each narrowing the transcript: the stop keyword, spoken noise, the command frame and misspelled command words and days, the false-start filter, the personal vocabulary, the name of the last thing touched put in place of it, and the doubt gate. The first four are generic; the vocabulary is personal. Two worked lines: the first loses its opener and trailing hedge; the second shows a personal term whose word boundaries the speech model moved, bar rista course, put back as barista course. A side note marks this as the only person-specific stage, and marks that an ignored false start is never remembered.">
+  <text x="0" y="8" font-size="7" letter-spacing="1" fill="var(--muted)">SEVEN STEPS, IN ORDER &#183; GENERIC FIRST, PERSONAL LAST</text>
   <rect x="0" y="15" width="380" height="21" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
   <text x="9" y="29" font-size="7" font-weight="600" fill="var(--amber)">1</text>
   <text x="20" y="29" font-size="7">stop keyword</text>
@@ -2257,23 +2257,27 @@ series_id   NULL
   <text x="372" y="129" text-anchor="end" font-size="6.5" fill="var(--muted)">one word or several, even respaced</text>
   <rect x="0" y="140" width="380" height="21" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
   <text x="9" y="154" font-size="7" font-weight="600" fill="var(--amber)">6</text>
-  <text x="20" y="154" font-size="7">the doubt gate</text>
-  <text x="372" y="154" text-anchor="end" font-size="6.5" fill="var(--muted)">doubtful? ask before executing</text>
-  <text x="0" y="183" font-size="7" letter-spacing="1" fill="var(--muted)">ONE LINE THROUGH IT</text>
-  <text x="80" y="199" text-anchor="end" font-size="6.5" fill="var(--muted)">heard</text>
-  <text x="88" y="199" font-size="7.5" fill="var(--muted)">um so add lunch tomorrow, or something</text>
-  <line x1="150" y1="205" x2="150" y2="213" stroke="var(--muted)" stroke-width="1" marker-end="url(#mi)"/>
-  <text x="80" y="225" text-anchor="end" font-size="6.5" fill="var(--muted)">out</text>
-  <text x="88" y="225" font-size="7.5" fill="var(--good)">add lunch tomorrow</text>
-  <text x="80" y="241" text-anchor="end" font-size="6.5" fill="var(--muted)">heard</text>
-  <text x="88" y="241" font-size="7.5" fill="var(--muted)">book bar rista course friday</text>
-  <line x1="150" y1="247" x2="150" y2="255" stroke="var(--muted)" stroke-width="1" marker-end="url(#mi)"/>
-  <text x="80" y="267" text-anchor="end" font-size="6.5" fill="var(--muted)">out</text>
-  <text x="88" y="267" font-size="7.5" fill="var(--good)">book barista course friday</text>
-  <text x="228" y="267" font-size="6.5" fill="var(--amber)">three words &#8594; two</text>
-  <text x="0" y="277" font-size="7" letter-spacing="1" fill="var(--amber)">EVERY STAGE AFTER THIS ONE IS GENERIC</text>
+  <text x="20" y="154" font-size="7">what &#8220;it&#8221; is</text>
+  <text x="372" y="154" text-anchor="end" font-size="6.5" fill="var(--muted)">&#8220;make it 5&#8221; &#8594; the thing you just added, by name</text>
+  <rect x="0" y="165" width="380" height="21" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
+  <text x="9" y="179" font-size="7" font-weight="600" fill="var(--amber)">7</text>
+  <text x="20" y="179" font-size="7">the doubt gate</text>
+  <text x="372" y="179" text-anchor="end" font-size="6.5" fill="var(--muted)">doubtful? ask before executing</text>
+  <text x="0" y="208" font-size="7" letter-spacing="1" fill="var(--muted)">ONE LINE THROUGH IT</text>
+  <text x="80" y="224" text-anchor="end" font-size="6.5" fill="var(--muted)">heard</text>
+  <text x="88" y="224" font-size="7.5" fill="var(--muted)">um so add lunch tomorrow, or something</text>
+  <line x1="150" y1="230" x2="150" y2="238" stroke="var(--muted)" stroke-width="1" marker-end="url(#mi)"/>
+  <text x="80" y="250" text-anchor="end" font-size="6.5" fill="var(--muted)">out</text>
+  <text x="88" y="250" font-size="7.5" fill="var(--good)">add lunch tomorrow</text>
+  <text x="80" y="266" text-anchor="end" font-size="6.5" fill="var(--muted)">heard</text>
+  <text x="88" y="266" font-size="7.5" fill="var(--muted)">book bar rista course friday</text>
+  <line x1="150" y1="272" x2="150" y2="280" stroke="var(--muted)" stroke-width="1" marker-end="url(#mi)"/>
+  <text x="80" y="292" text-anchor="end" font-size="6.5" fill="var(--muted)">out</text>
+  <text x="88" y="292" font-size="7.5" fill="var(--good)">book barista course friday</text>
+  <text x="228" y="292" font-size="6.5" fill="var(--amber)">three words &#8594; two</text>
+  <text x="0" y="302" font-size="7" letter-spacing="1" fill="var(--amber)">EVERY STAGE AFTER THIS ONE IS GENERIC</text>
 </svg>
-    <figcaption>Six steps, in that order &mdash; and one thing deliberately NOT narrowed: the courtesy wrapper stays on, because FastRule's interrogative gate reads those words to tell a question from a polite imperative. An ignored false start is the one outcome with no trace at all: it is not remembered, because a run of them would teach the memory that false starts are normal.</figcaption>
+    <figcaption>Seven steps, in that order &mdash; and one thing deliberately NOT narrowed: the courtesy wrapper stays on, because FastRule's interrogative gate reads those words to tell a question from a polite imperative. An ignored false start is the one outcome with no trace at all: it is not remembered, because a run of them would teach the memory that false starts are normal.</figcaption>
     <h3>In order</h3>
     <ol>
       <li><strong>Stop keyword.</strong> The configured phrase that ends dictation is cut off the end
@@ -2324,6 +2328,13 @@ series_id   NULL
       to one, widest first, and the two sides are compared with the spaces stripped out &mdash; the spaces
       are part of the damage, not evidence. A window of entirely ordinary words is never merged, which is
       what keeps a real phrase from being &ldquo;repaired&rdquo; into a term it merely resembles.</li>
+      <li><strong>What &ldquo;it&rdquo; is.</strong> A follow-up said within ten minutes &mdash; &ldquo;make it
+      5&rdquo;, &ldquo;sorry, I meant Wednesday&rdquo;, &ldquo;mark it as done&rdquo;, &ldquo;delete it&rdquo;
+      &mdash; gets the name of the last thing you touched, so every later stage reads it like a command that
+      names it. The exact entry is noted too, so another one with the same name is never the one changed.
+      &ldquo;Delete <em>this</em>&rdquo; is left alone: it may be what is on the screen. &ldquo;Them&rdquo; is
+      everything the last command touched, &ldquo;same time on Thursday&rdquo; is the same event again, and
+      &ldquo;delete milk and eggs&rdquo; becomes two requests when both are really there.</li>
       <li><strong>The doubt gate.</strong> With the setting on and a client that says it can show an
       editor, doubtful words stop execution and ask you to check the transcription first.</li>
     </ol>
@@ -2415,7 +2426,7 @@ series_id   NULL
       view: "engine", tag: "fastrule · step 1", name: "the parse", rl: "1 parse", title: "parse — normalize, route, fill",
       z: [820, 200, 2.2],
       sum: `<p>Seven phases, every one of them arithmetic on the words themselves. Nothing here calls the language model. Before them, one narrow reader files a birthday, anniversary, yahrzeit or countdown stated with a calendar date as an occasion &mdash; and leaves anything with a time, a relative day or a plan (&ldquo;birthday dinner Tuesday at 8&rdquo;) to the phases.</p>
-    <p class="figs">occasion reader · preprocess · split · times · route · slots · anaphora · confidence<br>123 verb mappings · 10 of the 16 actions reachable this way</p>`,
+    <p class="figs">occasion reader · preprocess · split · times · route · slots · anaphora · confidence<br>124 verb mappings · 10 of the 16 actions reachable this way</p>`,
       more: `<svg viewBox="0 0 380 226" role="img" aria-label="The parse in three bands. Seven numbered phases run left to right, all of them arithmetic on the words. Below, one command is followed through: the dictation is normalized, the verb and domain route to an action, four slots fill, and a confidence bar reaches 1.00 against a bar set at 0.80. At the foot: before the seven phases, a narrow occasion reader files a stated birthday, anniversary, yahrzeit or countdown as an occasion.">
   <text x="0" y="8" font-size="7" letter-spacing="1" fill="var(--muted)">SEVEN PHASES &#183; NO MODEL, NO DATABASE, NO CLOCK</text>
   <rect x="2" y="15" width="50" height="30" rx="4" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>
@@ -2861,9 +2872,9 @@ series_id   NULL
     the rest of the command still runs.</p>`
     },
     validateobj: {
-      view: "engine", tag: "stage 3 · the object pass", name: "the field rules", rl: "3″ field rules", title: "The twenty named rules",
+      view: "engine", tag: "stage 3 · the object pass", name: "the field rules", rl: "3″ field rules", title: "The 26 named rules",
       z: [820, 82, 2.0],
-      sum: `<p>Twenty named rules run in a fixed order on the finished objects — each with a name, its own test, and its own line in the trace when it fires.</p>
+      sum: `<p>26 named rules run in a fixed order on the finished objects — each with a name, its own test, and its own line in the trace when it fires.</p>
     <p class="figs">no model involved · every applied fix is shown under its name</p>`,
       more: `<div class="tblwrap"><table>
       <tr><th>what it catches</th><th>the ruling</th></tr>
@@ -2872,6 +2883,8 @@ series_id   NULL
       <tr><td>a bare afternoon hour</td><td>&ldquo;at 4&rdquo; is 16:00, not 04:00</td></tr>
       <tr><td>&ldquo;until&rdquo; vs &ldquo;through&rdquo;</td><td>&ldquo;until&rdquo; excludes the day it names; &ldquo;through&rdquo; and &ldquo;including&rdquo; keep it</td></tr>
       <tr><td>a weekly series anchored on the wrong day</td><td>it starts on the soonest day the sentence names</td></tr>
+      <tr><td>&ldquo;gym on monday and wednesday&rdquo;</td><td>one on each day the words list</td></tr>
+      <tr><td>&ldquo;swap piano and yoga&rdquo;, &ldquo;undo that&rdquo;</td><td>answered that one change cannot do it, not tried on the nearest event</td></tr>
       <tr><td>an unsupported cadence</td><td>rounded to daily, weekly, monthly or yearly &mdash; and <em>announced</em> in the reply</td></tr>
       <tr><td>&ldquo;remove X from my list&rdquo; parsed as a new task</td><td>a remove instruction is the delete it says, never a row</td></tr>
       <tr><td>&ldquo;does my daughter have a recital?&rdquo;</td><td>a question asks; it does not create</td></tr>
@@ -2879,6 +2892,7 @@ series_id   NULL
       <tr><td>a to-do with no day, like &ldquo;renew the passport&rdquo;</td><td>it goes on General; Today only when you say today (or tonight, this evening) or it is due today</td></tr>
       <tr><td>&ldquo;what&rsquo;s on my ideas list?&rdquo; read as every to-do</td><td>a question about a named list reads that list, not all of them</td></tr>
       <tr><td>&ldquo;the one you just made&rdquo;</td><td>resolved as a reference, never guessed as a title</td></tr>
+      <tr><td>&ldquo;Lena is visiting from January 18 to 21&rdquo;, booked on the 18th alone</td><td>one event over all of those days, all day unless an hour is said</td></tr>
       <tr><td>a repeating event with no end said</td><td>it stops after a default for its cadence &mdash; daily 2 weeks, weekly 8, monthly 12 months, yearly 10 years, each a setting &mdash; and the reply says it is the default</td></tr>
       <tr><td>a booked event longer than the configured cap (4 hours, default)</td><td>clipped from the end &mdash; only an end the assistant itself supplied; an end you said, and a whole-day block, are kept</td></tr>
       <tr><td>a start or end time inside quiet hours (23:00&ndash;06:00, default)</td><td>flagged in the reply, never changed &mdash; spoken or defaulted, either way</td></tr>

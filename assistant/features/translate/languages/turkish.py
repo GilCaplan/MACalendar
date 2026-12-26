@@ -6,7 +6,7 @@ from assistant.features.translate.languages.scripts import LATIN
 
 LANGUAGE = Language(
     code="tr", name="Turkish", script=LATIN, tag="tr-TR",
-    ocr="tur", scan=("fast", "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"),
+    offered="2026-12-25", ocr="tur", scan=("fast", "7393381111e1152420fc4092cb44eef4237580d21b92bf30d7d221aad192c6b7"),
     fonts=("times", "arial", "calibri", "georgia", "courier"),
     common=frozenset("bir ve için bu da daha olarak veya çok olan ile gibi her sonra kadar hem en ya ancak tarafından var "
                      "değil olduğu göre".split()),

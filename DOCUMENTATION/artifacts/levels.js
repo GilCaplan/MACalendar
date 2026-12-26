@@ -460,7 +460,8 @@ window.LEVELS = (() => {
     loop: () => {
       const start = [['you', 'Free on Monday afternoon?'], ['model', 'free_time(day_start=12:00, day_end=18:00)'], ['code', '13:00–14:00 ┊ 15:00–18:00']];
       const R = [['It is right', [...start, ['model', 'From 13:00 to 14:00, and from 15:00.'], ['code', '13:00 ✓ 14:00 ✓ 15:00 ✓', 'ok']], 'Every time in it was in the rows'], ['It invents a time', [...start, ['model', 'From 13:00, and again at 16:30.'], ['code', '16:30 is in none of the data. Look again.', 'bad'], ['model', 'From 13:00 to 14:00, and from 15:00.'], ['code', '13:00 ✓ 14:00 ✓ 15:00 ✓', 'ok']], 'Asked to check, before you see it'],
-        ['Another language', [...start, ['model', 'From 13:00 to 14:00, and from 15:00.'], ['code', 'From [#1] to [#2], and from [#3].'], ['model', '~~~ [#1] ~~ [#2] ~~~~ [#3].'], ['code', '~~~ 13:00 ~~ 14:00 ~~~~ 15:00.', 'ok']], 'Times are locked away while it translates']];
+        ['Another language', [...start, ['model', 'From 13:00 to 14:00, and from 15:00.'], ['code', 'From [#1] to [#2], and from [#3].'], ['model', '~~~ [#1] ~~ [#2] ~~~~ [#3].'], ['code', '~~~ 13:00 ~~ 14:00 ~~~~ 15:00.', 'ok']], 'Times are locked away while it translates'],
+        ['In character', [...start, ['model', 'From 13:00 to 14:00, and from 15:00.'], ['code', '13:00 ✓ 14:00 ✓ 15:00 ✓', 'ok'], ['model', 'Look at all that room!'], ['code', 'No name, day or number in it: added after the answer', 'ok']], 'Plain answer first, then one line of its own']];
       frame('The talk behind the answer', '<div class="lanes"><b>code</b><b>model</b></div>', buttons(R.map(r => r[0]), 0));
       choose(async i => {
         const l = $('.lanes'); l.innerHTML = '<b>code</b><b>model</b>'; cap('chat.py: four rounds at most');

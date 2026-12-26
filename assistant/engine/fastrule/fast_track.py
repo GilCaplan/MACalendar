@@ -119,11 +119,15 @@ def fast_propose(state: EngineState, cfg) -> bool:
         # 1,200 train rows of Board D run as production (2026-09-26). With
         # several items the sentence would lend one item another's day, so
         # they keep none, as before.
+        # A CHANGE among several keeps its own clause: "move physio to 5 and move yoga
+        # to 8" put both at 5, each re-read from the whole sentence (2026-12-26).
         one = len(res.intents) == 1
+        clauses = getattr(res.rule_result, "clauses", None) or []
+        own = clauses if len(clauses) == len(res.intents) else [""] * len(res.intents)
         state.items = [
             Item(id=f"item_{i + 1}", kind=kind_for(name),
                  text=_fast_item_words(intent, state.text),
-                 source=state.text if one else "",
+                 source=state.text if one else own[i] if name.startswith(("update_", "delete_")) else "",
                  action=name, intent=intent, slots=dict(base_slots))
             for i, (name, intent) in enumerate(res.intents)
         ]

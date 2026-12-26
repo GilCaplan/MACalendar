@@ -208,7 +208,7 @@ struct EventDetailView: View {
                 }
                 Section {
                     Picker("Reminder", selection: $reminderChoice) {
-                        Text("Inherit").tag(-1)
+                        Text("As the category").tag(-1)
                         Text("None").tag(0)
                         ForEach([5, 10, 15, 30, 60], id: \.self) { m in
                             Text("\(m) min before").tag(m)
@@ -223,7 +223,7 @@ struct EventDetailView: View {
                     if let note = suppressionNote {
                         Label(note, systemImage: "moon.stars")
                     } else if reminderChoice == -1 {
-                        Text("Inherit uses the category's lead time, set on \(Hub.the). Per-event reminders are off by default — Settings › Notifications is the one summary this phone shows.")
+                        Text("As the category: its own lead time, set on \(Hub.the). Per-event reminders are off by default — Settings › Notifications is the one summary this phone shows.")
                     }
                 }
                 // On a NEW event too (2026-09-25): until then a repeat could
@@ -812,7 +812,7 @@ private struct RepeatsSection: View {
         if recurrence.isEmpty {
             return isSeries
                 ? "Saving stops the series here — the events after this one are removed."
-                : "Pick a cadence to turn this into a series of linked events."
+                : "Choose how often to turn this into a series of linked events."
         }
         var text = RepeatHint.caption(recurrence: recurrence, start: startDate,
                                       end: recurrenceEnd, recurDays: recurDays)
@@ -964,7 +964,8 @@ enum EventClock {
         return String(format: "%02d:00", min(h + 1, 23))
     }
 
-    /// Why this cannot be saved, or nil. The end must come after the start.
+    /// Why this cannot be saved, or nil. The end must come after the start,
+    /// or be the morning after an evening ("21:00" to "01:00").
     static func problem(date: String, start: String, end: String) -> String? {
         if dayFormat.date(from: date) == nil {
             return "The date isn't a date: use the calendar, or type it as YYYY-MM-DD."
@@ -974,6 +975,6 @@ enum EventClock {
         guard let s = clockFormat.date(from: start), let e = clockFormat.date(from: end) else {
             return "Times are hours and minutes, like 09:30."
         }
-        return e > s ? nil : "An event has to end after it starts."
+        return e > s || (start >= "17:00" && end <= "12:00") ? nil : "An event has to end after it starts."
     }
 }

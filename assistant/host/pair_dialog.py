@@ -18,6 +18,7 @@ from PyQt6.QtCore import QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
+from assistant.calendar_ui.info_tip import MUTED
 from assistant.pairing.link import qr_matrix
 
 
@@ -94,11 +95,11 @@ class PairDialog(QDialog):
                            "Mac</b> and tap this computer instead.")
         self.wifi.setWordWrap(True)
         self.wifi.setTextFormat(Qt.TextFormat.RichText)
-        self.wifi.setStyleSheet("color: palette(placeholder-text);")
+        self.wifi.setStyleSheet(MUTED)
         lay.addWidget(self.wifi)
 
         self.code = QLabel("")
-        self.code.setStyleSheet("color: palette(placeholder-text);")
+        self.code.setStyleSheet(MUTED)
         self.code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.code, alignment=Qt.AlignmentFlag.AlignHCenter)
 

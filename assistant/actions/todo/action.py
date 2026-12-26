@@ -19,6 +19,7 @@ from assistant.actions.todo.intent import (
     UpdateTodoIntent,
 )
 from assistant.actions.todo.tagging import auto_tags, resolve_tags
+from assistant.common.naming import mostly_named
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 from assistant.intent.list_split import split_items
@@ -65,6 +66,9 @@ def _find_todo(db, match_title: str) -> dict | None:
             return db.get_todo(context_memory.last_todo_id)
         return None
 
+    if row := context_memory.meant_row("todo", match_title, db.get_todo):
+        return row
+
     raw_needle_words = _content_words(match_title)
     needle_words = raw_needle_words - _STOP_WORDS
     if not needle_words:
@@ -107,6 +111,8 @@ def _find_todo(db, match_title: str) -> dict | None:
     # 'water the garden' match equally — and the plants were deleted. Refusing
     # ("I couldn't find") is the rule for anything that deletes or edits.
     if best_score > 0 and len(tied_titles) > 1:
+        return None
+    if best_match and best_score < 10 and not mostly_named(needle_words, best_match["title"]):
         return None
     return best_match if best_score > 0 else None
 
@@ -425,7 +431,8 @@ class UpdateTodoAction(BaseAction):
         if intent.new_list:                         updates["list"] = intent.new_list
         if intent.new_priority:                     updates["priority"] = intent.new_priority
         if intent.new_due_date is not None:         updates["due_date"] = intent.new_due_date
-        if intent.new_notes is not None:            updates["notes"] = intent.new_notes
+        if intent.new_notes is not None:            # added to what is written there, never over it
+            updates["notes"] = "\n".join(filter(None, ((todo.get("notes") or "").strip(), intent.new_notes)))
 
         if not updates:
             return f"No changes specified for '{todo['title']}'."
@@ -447,7 +454,7 @@ class UpdateTodoAction(BaseAction):
         if "notes" in updates:
             changed_parts.append("notes updated")
 
-        display = updates.get("title", todo["title"])
+        display = todo["title"]
         summary = ", ".join(changed_parts) if changed_parts else "updated"
         return f"'{display}' — {summary}."
 
@@ -641,6 +648,32 @@ class QueryTodoAction(BaseAction):
 
         pending = [t for t in todos if not t["completed"]]
 
+        if intent.tag:
+            from assistant.actions.todo.tagging import resolve_tags
+            if not (tags := resolve_tags([intent.tag])):
+                return f"You have no list or tag called '{intent.tag}'."
+            pending = [t for t in pending if tags[0] in (t.get("tags") or [])]
+            return f"{tags[0]}: {', '.join(t['title'] for t in pending)}." if pending else f"Nothing is on your {tags[0]} list."
+        if intent.finished:
+            from assistant.actions.calendar.questions import _day as _named
+            from assistant.db.timers import local_day
+            first, last = intent.finished
+            done = [t for t in db.get_todos(include_completed=True) if t.get("completed") and first <= local_day(t.get("completed_at") or "")[:10] <= last]
+            days = _named(first) if first == last else f"from {_named(first)} to {_named(last)}".replace(" on ", " ")
+            return f"Finished {days}: {', '.join(t['title'] for t in done)}." if done else f"No to-do was finished {days}."
+        if intent.urgent:
+            urgent = [t for t in pending if t.get("priority") == "high"]
+            return f"Urgent: {', '.join(t['title'] for t in urgent)}." if urgent else "No to-do is marked high priority."
+        if intent.due:
+            from assistant.actions.calendar.action import _fmt_date as _day
+            first, last = intent.due
+            found = sorted((t for t in pending if first <= (t.get("due_date") or "") <= last), key=lambda t: t["due_date"])
+            days = ("" if last == "9999-12-31" else f" on {_day(first)}" if first == last else f" from {_day(first)} to {_day(last)}")
+            said = [t["title"] if first == last else f"{t['title']}, {_day(t['due_date'])}" for t in found]
+            return f"Due{days}: {'; '.join(said)}." if found else f"No to-do is due{days}."
+        if intent.overdue:
+            pending = [t for t in pending if t.get("due_date") and t["due_date"] < _clock.today().isoformat()]
+
         def _describe(t: dict) -> str:
             title = t["title"]
             parts: list[str] = []
@@ -671,6 +704,9 @@ class QueryTodoAction(BaseAction):
                     pass
 
             return f"{title} ({', '.join(parts)})" if parts else title
+
+        if intent.overdue:
+            return f"Overdue: {', '.join(map(_describe, pending))}." if pending else "Nothing is overdue."
 
         # For today/all queries also read out calendar events
         calendar_parts: list[str] = []

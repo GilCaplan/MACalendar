@@ -32,7 +32,7 @@ struct GuardRules: Codable, Equatable {
     }
 
     static let bundled = GuardRules(
-        leaveVerbs: ["advance", "annotate", "cancel", "complete", "delay", "delete", "done", "edit", "erase", "extend", "finish", "lengthen", "move", "postpone", "prolong", "push", "rename", "reschedule", "scrap", "shift", "shorten", "stretch", "update"],
+        leaveVerbs: ["advance", "annotate", "cancel", "complete", "delay", "delete", "done", "edit", "erase", "extend", "finish", "lengthen", "move", "postpone", "prolong", "push", "rename", "reschedule", "scrap", "shift", "shorten", "skip", "stretch", "update"],
         leaveVerbsWithDomain: ["change", "check", "clear", "drop", "list", "read", "remove", "rid", "show", "summarize", "trim"],
         domainWords: ["calendar", "schedule", "agenda", "list", "to-do", "todo", "to do", "task", "tasks", "reminder", "reminders"],
         frames: [

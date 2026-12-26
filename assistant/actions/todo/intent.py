@@ -78,6 +78,11 @@ class UpdateTodoIntent(BaseIntent):
 class QueryTodoIntent(BaseIntent):
     list_name: str = "all"         # 'today' | 'general' | 'all'
     include_completed: bool = False
+    tag: str | None = None         # "what's on my shopping list": what carries that tag
+    overdue: bool = False          # "what are my overdue tasks"
+    due: tuple[str, str] | None = None   # "what's due this week": the first and last day
+    finished: tuple[str, str] | None = None   # "what did I finish today"
+    urgent: bool = False           # "do I have anything urgent"
 
 
 class AddSubtaskIntent(BaseIntent):

@@ -18,6 +18,13 @@ struct ContentView: View {
     /// Tabs made from a description (T9), drawn after the built-in ones.
     @ObservedObject private var playground = PlaygroundStore.shared
     @Environment(\.scenePhase) private var scenePhase
+    /// Been behind another app since it opened: coming back reads again. A cold
+    /// start becomes active too, and read everything twice over (2026-12-25).
+    @State private var wasAway = false
+    /// The server's change token as of the last whole read, and whether one is
+    /// under way: `watchForChanges` reads nothing again that this has just read.
+    @State private var heard: String?
+    @State private var catchingUp = false
 
     /// A mined new-tag proposal to confirm (server rate-limits to ~one/week).
     @State private var tagSuggestion: TagSuggestion? = nil
@@ -333,6 +340,7 @@ struct ContentView: View {
             // nothing until the Mac answers — the exact lag the debounce was
             // added to remove.
             if phase != .active { LocalStore.shared.flushCachesNow() }
+            if phase == .background { wasAway = true }
             if phase == .active {
                 // Fire-and-forget presence ping, separate from the sync path
                 // so an unreachable Mac can't delay the local refresh below.
@@ -344,6 +352,9 @@ struct ContentView: View {
                 if settings.followMyLocation {
                     DeviceLocation.shared.refresh(using: api)
                 }
+                guard wasAway else { return }          // the start's own reads are in `.task` below
+                wasAway = false
+                catchingUp = true
                 Task {
                     _ = await api.syncPending()
                     await api.syncPendingVoice()
@@ -351,21 +362,24 @@ struct ContentView: View {
                     // The bootstrap refreshes what the poll loop never asks for
                     // again — the tag palette, the tag classifier's table, the
                     // holidays — and warms the neighbouring months' cache.
-                    await api.bootstrap(
+                    let token: String? = await api.bootstrap(
                         year: Calendar.current.component(.year, from: CalendarNavigator.shared.viewedDate),
                         month: Calendar.current.component(.month, from: CalendarNavigator.shared.viewedDate),
-                        israel: settings.israelHolidays)
+                        israel: settings.israelHolidays, refresh: false)
+                    if let token { heard = token }
+                    catchingUp = false
                     CalendarNavigator.shared.reload()
+                    // Each tab opened so far reads itself, once.
+                    api.requestRefresh()
                     // A tab may have been switched on or off from the Mac while
                     // this phone was in someone's pocket. Cheap, and never
                     // blocking: the tab bar is already on screen from the cache.
                     await visibility.refresh(api: api)
-                    await refreshWorkoutIfNeeded()
+                    await PlaygroundStore.shared.refresh(api: api)
                     // The panels are SCHEDULED ahead, so this is the moment
                     // that keeps tomorrow morning's accurate — foregrounding
                     // is the main execution time iOS gives us.
                     await api.refreshDigests()
-                    api.requestRefresh()
                     // Re-mirror reminders after the foreground sync — cheap
                     // and idempotent (cacheEvents also triggers it; this
                     // covers the offline foreground where nothing was fetched).
@@ -489,10 +503,14 @@ struct ContentView: View {
             // spent tens of seconds on timeouts before anything fell back to
             // caches it already had. Now: one timeout at worst, none at all
             // once the client's offline circuit breaker has tripped.
-            let lastToken: String? = await api.bootstrap(
+            // What was saved with no connection goes up first, or the answer
+            // would draw the old rows over it.
+            _ = await api.syncPending()
+            // `refresh: false`: each tab reads itself as it appears.
+            heard = await api.bootstrap(
                 year: Calendar.current.component(.year, from: CalendarNavigator.shared.viewedDate),
                 month: Calendar.current.component(.month, from: CalendarNavigator.shared.viewedDate),
-                israel: settings.israelHolidays)
+                israel: settings.israelHolidays, refresh: false)
             CalendarNavigator.shared.reload()
 
             // The startup chores, off the critical path: none of them decides
@@ -501,11 +519,14 @@ struct ContentView: View {
             // is already drawn from the cache before this asks.
             Task {
                 await visibility.refresh(api: api)
+                await api.syncPendingVoice()
 
                 // The week's day panels. Off the critical path on purpose —
                 // nothing on screen depends on them; they are notifications
                 // being lodged for mornings this app may not be open for.
                 await api.refreshDigests()
+                ReminderScheduler.shared.reconcile()
+                LiveActivityManager.shared.sync()
 
                 // First run: once the Mac is reachable and the vocabulary hasn't
                 // been set up, ask the user to teach the assistant their words.
@@ -532,7 +553,7 @@ struct ContentView: View {
             // Gil: "it only needs to happen after some action"). It used to ask
             // every 2 s; now the server answers the moment its token moves, or
             // after 50 s with nothing.
-            let watcher = Task { await watchForChanges(from: lastToken) }
+            let watcher = Task { await watchForChanges() }
             defer { watcher.cancel() }
 
             // While the app is open, retry sync every 30 s so pending
@@ -671,31 +692,28 @@ struct ContentView: View {
         return "Your queued command\(store.pendingVoice.count == 1 ? "" : "s") ran"
     }
 
-    /// Mirrors the calendar's own month reload: pulls fresh exercises/templates/
-    /// sessions after pending offline writes just flushed. WorkoutView's own
-    /// `.task` handles the initial load when the tab is opened; this covers
-    /// the background-refresh case so server-side changes (e.g. a routine
-    /// generated on the Mac, or on another device) show up without requiring
-    /// the user to leave and re-enter the Workout tab. It asks the visibility
-    /// map rather than a `show*Tab` flag, because that flag no longer exists.
     /// Hears of changes made on any other device by keeping one waiting
     /// `/changes` request open while the app is in front, and reloads when the
     /// token moves. A server too old to wait answers at once; then this keeps
     /// the old pace (one question every 2 s) instead of spinning.
     @MainActor
-    private func watchForChanges(from start: String?) async {
-        var last = start
+    private func watchForChanges() async {
         while !Task.isCancelled {
-            guard UIApplication.shared.applicationState == .active, api.isOnline else {
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard UIApplication.shared.applicationState == .active, api.isOnline, !catchingUp else {
+                try? await Task.sleep(nanoseconds: catchingUp ? 300_000_000 : 2_000_000_000)
                 continue
             }
             let asked = Date()
-            guard let token = await api.changeToken(after: last) else {
+            guard let token = await api.changeToken(after: heard) else {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 continue
             }
-            if let previous = last, previous != token {
+            // Coming back reads everything itself, and says what it read: an
+            // answer that came while away is left for that.
+            guard !catchingUp, !wasAway else { continue }
+            let previous = heard
+            heard = token
+            if let previous, previous != token {
                 CalendarNavigator.shared.reload()
                 api.requestRefresh()
                 // a tab saved, renamed or deleted on another device
@@ -709,15 +727,7 @@ struct ContentView: View {
             } else if Date().timeIntervalSince(asked) < 1 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
             }
-            last = token
         }
-    }
-
-    private func refreshWorkoutIfNeeded() async {
-        guard visibility.isVisible("workout") else { return }
-        _ = try? await api.workoutExercises()
-        _ = try? await api.workoutTemplates(includeDrafts: false)
-        _ = try? await api.workoutSessions(limit: 50)
     }
 }
 

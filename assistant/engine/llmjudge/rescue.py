@@ -327,6 +327,19 @@ def rescue(state: EngineState, cfg, pending: list) -> None:
                                   note="the words say the thing exists; the parse created it")
                     got = [(n, iv) for n, iv in retried if n.startswith(want)]
 
+        # A CHANGE OR A DELETE ANSWERED WITH A NEW EVENT: the rules' own build,
+        # whose missing target is reported as one, or nothing at all.
+        from assistant.engine.decompose_validate.object_rules import books_instead
+        if got and any(books_instead(item.spoken(), n) for n, _ in got):
+            got = [(n, iv) for n, iv in got if not n.startswith("create")]
+            if not got:
+                from assistant.engine import llm as _llm
+                from assistant.engine.fastrule import build as _build
+                res = _build.build(item, parser=_llm.get_rule_parser())
+                got = [(res.action, res.intent)] if isinstance(res, _build.Built) and not res.action.startswith("create") else []
+            state.add_fix("llmjudge", "booked_instead", "create_event", got[0][0] if got else "",
+                          note="the words change or remove an event; none is booked for them")
+
         # THE MIRROR FOR A TASK (2026-09-27). Segmentation read these words as
         # a TO-DO by rule — and a stated clock would have made them an event
         # before this (Q26) — so a model answer of create_event contradicts

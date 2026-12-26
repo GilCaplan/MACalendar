@@ -87,6 +87,21 @@ def _resolve_onto_intent(state: EngineState, item, intent, today,
     if not (said or spoken).strip() and only_item:
         said = state.text or ""
         spoken = said
+    elif only_item and not said:
+        # The fast track's item carries its TITLE as its words. "Morning run
+        # tomorrow at 10" was read again from "morning run" alone, and the
+        # morning's window (09:00-12:00) replaced the hour said (2026-12-26).
+        from assistant.engine.segmentation.fastseg.fastseg import find_time_refs
+        said = " ".join(r.text for r in find_time_refs(state.text or "") if r.kind in ("clock", "range"))
+        # A part of the day the title does not hold belongs to the time: "call
+        # mom tonight" was booked at 9 in the morning, the default for no hour.
+        # Not one that says where a series ends, and not two of them.
+        head = re.split(r"\b(?:until|till|through)\b", state.text or "", flags=re.I)[0]
+        parts = {m.group(0).lower() for m in _resolve.part_of_day_words(head)}
+        if len(parts) == 1 and (part := parts.pop()) not in spoken.lower():
+            said += f" {part}"
+        if said and (long := _resolve.resolve_duration(state.text or "")):
+            said += f" for {long} minutes"
 
     # STRIP THE INJECTED FLOOR, once, here. FastSeg materialises the date floor as
     # the literal word "today" in `item.time` (fastseg.py's floor block) so its
@@ -140,7 +155,7 @@ def _resolve_onto_intent(state: EngineState, item, intent, today,
     if not spoke_a_day and carried_day:
         d["date"] = carried_day
 
-    out, fixes, flags = _checks.run([d], state.text, today)
+    out, fixes, flags = _checks.run([d], state.text, today, lone=only_item)
     got = out[0]
 
     for field in ("date", "start_time", "end_time", "recurrence", "recur_days",
@@ -209,8 +224,6 @@ def run_objects(state: EngineState, cfg) -> EngineState:
     today = _clock.today()
     fixes_before = len(state.fixes)
 
-    rel = _target.relative_dates(transcript)
-
     pairs = [(it, it.action, it.intent) for it in state.items if it.intent is not None]
     # `n_events` is all that survives of v1's counters — `_rule_junk_event_drop`
     # needs to know how many events there are. `n_todos`, `orig_event_dates`,
@@ -220,10 +233,14 @@ def run_objects(state: EngineState, cfg) -> EngineState:
     carried_day = None
 
     for item, action, intent in pairs:
+        if action in ("update_event", "update_todo"):
+            _obj._rule_moved_to_the_coming_one(state, item, intent, _clock.now())
         if action in ("update_event", "delete_event"):
-            _target._rule_anaphor_guard(state, intent, tl, rel, action)
+            # one change of several is about its own words, not the sentence's
+            own = transcript if len(pairs) == 1 else item.source or item.spoken()
+            _target._rule_anaphor_guard(state, intent, own.lower(), _target.relative_dates(own), action)
             if action == "update_event":
-                _target._rule_move_time_fill(state, intent, transcript)
+                _target._rule_move_time_fill(state, intent, own)
             continue
         if action == "create_event":
             _target._rule_create_from_remove_guard(state, item, intent)
@@ -254,7 +271,8 @@ def run_objects(state: EngineState, cfg) -> EngineState:
             _obj._rule_junk_event_drop(state, item, intent, n_events, pairs)
             if item.intent is None:
                 continue
-            _obj._rule_series_default_end(state, intent)
+            _obj._rule_days_joined(state, item, intent, today)
+            _obj._rule_series_default_end(state, intent, item)
             _obj._rule_max_duration_cap(
                 state, intent, cfg,
                 (getattr(item, "source", "") or "").strip()
@@ -282,6 +300,9 @@ def run_objects(state: EngineState, cfg) -> EngineState:
 
     _obj._rule_question_creates_nothing(state, cfg, pairs)
     _obj._rule_question_mutates_nothing(state, cfg, pairs)
+    for item, action, intent in pairs:
+        if item.intent is not None and item.action in ("create_event", "create_todo"):
+            _obj._rule_each_day_listed(state, item, item.intent, today, _clock.now())
     _obj._rule_cadence_round_and_announce(state, tl)
 
     applied = state.fixes[fixes_before:]

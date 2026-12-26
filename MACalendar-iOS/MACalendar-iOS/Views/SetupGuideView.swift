@@ -44,7 +44,7 @@ struct SetupGuideView: View {
                         .font(.callout)
                     step(2, "Choose the model",
                          "The installer sets up Ollama, a free model that runs on \(Hub.the) — nothing leaves it. "
-                         + "Prefer a cloud model? Set llm_engine to claude, openai or gemini and its api_key in the "
+                         + "Prefer a cloud model? Set llm_engine to claude, openai or gemini and its api_key in "
                          + "the server's config.yaml. Your commands are then sent to that company.")
                     step(3, "Connect them with Tailscale",
                          "Install Tailscale on \(Hub.the) and on this phone and sign in with the same account. "

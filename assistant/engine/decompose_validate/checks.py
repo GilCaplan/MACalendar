@@ -194,8 +194,8 @@ def end_after_start(item, said, transcript, anchor, fixes, flags):
     contradiction whose wrong half is unknowable, so it flags.
     """
     start, end = item.get("start_time"), item.get("end_time")
-    if not (start and end) or end > start:
-        return
+    if not (start and end) or end > start or (said.get("start_time"), said.get("end_time")) == (start, end):
+        return                             # said so: "9pm to 1am" ends the day after
     h, mi = (int(x) for x in end.split(":"))
     if h < 12:
         bumped = f"{h + 12:02d}:{mi:02d}"
@@ -256,46 +256,18 @@ def every_phrase_honoured(item, said, transcript, anchor, fixes, flags):
     surface — the speaker named something real and nothing carries it.
     """
     m = _NO_RULING.search(f"{item.get('time') or ''} {item.get('text') or ''}".lower())
-    # a question about next week or next month is answered for all of it
-    if m and not (m[0] in ("next week", "next month") and _QUESTION.match(item.get("text") or "")):
+    # a question about next week or next month is answered for all of it, and a cancel in it asks which day
+    if m and not (m[0] in ("next week", "next month") and (_QUESTION.match(item.get("text") or "")
+                                                           or re.match(r"\s*(?:cancel|delete|remove|drop|skip)\b", item.get("text") or "", re.I))):
         flags.append(Flag("every_phrase_honoured",
-                          f"{m.group(0)!r} has no agreed value, so nothing "
-                          f"carries it"))
-
-
-def observance(item, said, transcript, anchor, fixes, flags):
-    """A one-off the ASSISTANT created, landing inside Shabbat or yom tov.
-
-    Reuses `db._skip_for_observance`, which is already sundown-bounded and already
-    holds every exception — meals allowed because they are what the day is for,
-    inverted on a fast, Yom Kippur resolved as a fast. Reimplementing it here
-    would be a second copy to drift.
-
-    Two deliberate limits: it only looks at ONE-OFFS (a series' own skipping is
-    `db`'s job and is untouched), and if observance cannot be computed it says
-    NOTHING — a quiet flag is better than a wrong one, the same rule the series
-    logic follows.
-    """
-    if item.get("recurrence") or not item.get("date"):
-        return
-    try:
-        from assistant import db
-        when = dt.date.fromisoformat(item["date"])
-        if db._skip_for_observance(when, item.get("start_time") or "",
-                                  item.get("text") or "", ""):
-            flags.append(Flag("observance",
-                              f"{item['date']} falls inside Shabbat or yom tov "
-                              f"and this is not leyning, a meal or davening",
-                              "date"))
-    except Exception:
-        return                             # cannot compute -> say nothing
+                          f"“{m.group(0)}” is not one exact time, so check when it is"))
 
 
 #: The pipeline. Order is load-bearing: agreement establishes the values that
 #: completeness and arithmetic then reason about.
 RULES = (agree_with_words, agree_on_counts, date_floor,
          series_starts_on_a_named_day, end_after_start, until_after_start,
-         until_needs_recurrence, every_phrase_honoured, observance)
+         until_needs_recurrence, every_phrase_honoured)
 
 
 #: an explicit calendar day in words: a month name next to a day number, or a numeric date
@@ -359,11 +331,14 @@ def _says_clock(text: str, hhmm) -> bool:
     return any(re.search(rf"(?<![\d:]){re.escape(f)}(?![\d])", low) for f in forms)
 
 
-def run(items: list, transcript: str, anchor: dt.date):
+def run(items: list, transcript: str, anchor: dt.date, *, lone: bool | None = None):
     """The stage's validate half. Returns (items, fixes, flags).
 
     Items are COPIED, so a caller can compare before against after — which is
     what board G does, and the only way to see a repair that broke something.
+
+    `lone` is False when the item handed in is one of several in the sentence:
+    "gym from 9 to 10:30 and lunch on sunday at 1" put lunch at 9 too (2026-12-26).
     """
     out, fixes, flags = [], [], []
     for item in items:
@@ -375,7 +350,7 @@ def run(items: list, transcript: str, anchor: dt.date):
         mine, theirs = [], []
         for rule in RULES:
             rule(fresh, said, transcript, anchor, mine, theirs)
-            if rule is agree_with_words and len(items) == 1:
+            if rule is agree_with_words and (len(items) == 1 if lone is None else lone):
                 # before the floor and the cross-field checks, so they see the sentence's values
                 lone_item_words(fresh, transcript, anchor, mine)
         fixes.extend(mine)

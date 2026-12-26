@@ -115,15 +115,12 @@ class ConnectedCalendarsSection(QWidget):
         self.rows: dict[str, dict] = {}
         for key, title in PROVIDERS:
             row = QHBoxLayout()
-            col = QVBoxLayout()
             name = QLabel(f"<b>{title}</b>")
             state = QLabel("")
             state.setObjectName(f"{key}_status")
             state.setWordWrap(True)
             state.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-            col.addWidget(name)
-            col.addWidget(state)
-            row.addLayout(col, 1)
+            row.addWidget(name, 1)
             two_way = QCheckBox("Two-way")
             two_way.setObjectName(f"{key}_two_way")
             two_way.setToolTip("Push edits and deletes made here back to the account")
@@ -136,6 +133,7 @@ class ConnectedCalendarsSection(QWidget):
             for w in (two_way, setup_btn, connect_btn, disconnect_btn):
                 row.addWidget(w)
             v.addLayout(row)
+            v.addWidget(state)                   # the whole width: beside four buttons its second line was cut
             connect_btn.clicked.connect(lambda _=False, k=key: self.connect_provider(k))
             setup_btn.clicked.connect(lambda _=False, k=key: self.open_setup(k))
             disconnect_btn.clicked.connect(lambda _=False, k=key: self.disconnect_provider(k))

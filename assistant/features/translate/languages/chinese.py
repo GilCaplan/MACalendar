@@ -25,7 +25,7 @@ _PLAIN = r"\d[\d,]*(?:\.\d+)?"
 _NUMBER = rf"(?:{_PLAIN}|[{''.join(_DIGITS)}十拾])(?:{_PLAIN}|[{_ALL}])+"        # two signs or more: 一 alone is "a"
 _SPACE = re.compile(rf"(?<=[{HAN.letters}]) (?=[\d{HAN.letters}])|(?<=\d) (?=[{HAN.letters}])")
 _EARLY, _LATE = "凌晨|清晨|早上|上午", "中午|下午|傍晚|晚上?"
-_TIME = re.compile(rf"({_EARLY})?({_LATE})?(?<!\d)(\d{{1,2}})(?:[:：](\d\d)|([时時点點])(?:(\d{{1,2}})分|(半)|(整|钟|鐘|(?=左右|刚|剛)))?)(?!\d)")
+_TIME = re.compile(rf"({_EARLY})?({_LATE})?(?<!\d)(\d{{1,2}})(?:[:：] ?(\d\d)|([时時点點])(?:(\d{{1,2}})分|(半)|(整|钟|鐘|(?=左右|刚|剛)))?)(?!\d)")
 
 
 def _value(m: re.Match) -> str:
@@ -66,5 +66,7 @@ def numbers(text: str) -> str:
     text = re.sub(rf"百分之({_NUMBER}|{_PLAIN}|[{''.join(_DIGITS)}十])", r"\1%", text)
     text = re.sub(rf"(?<![\d{_ALL}])([{''.join(_DIGITS)}十])(?=[%月日号號]|年[^代]|(?<!一)[时時点點])",
                   lambda m: str(_DIGITS.get(m[1], 10)), text)
+    text = re.sub(r"(?<!\d)(\d{1,2})世[纪紀](\d0)年代", lambda m: f"{int(m[1]) - 1}{m[2]}年代", text)     # 20世纪60年代: the 1960s
+    text = re.sub(rf"([\d{_ALL}])[多余餘]([{''.join(_BIG)}])", r"\1\2", text)                          # 400多万: over 4 million
     text = re.sub(_NUMBER, _value, text)
     return re.sub(r"(?<!\d)\d{1,2}月", "月", _TIME.sub(_time, text))

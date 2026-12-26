@@ -45,6 +45,12 @@ final class PlaygroundStore: ObservableObject {
     }
     /// The server's own sentence when it refused something, shown on the tab.
     @Published var refusal: String?
+    /// The refusal only says the server is away: gone when it answers (2026-12-26).
+    private var refusedAway = false
+    private func refuse(_ error: Error) {
+        if case APIError.offline = error { refusedAway = true } else { refusedAway = false }
+        refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+    }
 
     /// Built-in tabs drawn from their shipped descriptions instead of their
     /// hand-built screens. Off until a description matches its screen.
@@ -150,9 +156,12 @@ final class PlaygroundStore: ObservableObject {
         }
         tabs = list
         var cached: [String: PlayValue] = [:]
-        for name in list.map(\.name) + Self.retired.sorted() {
-            if let d = try? Data(contentsOf: viewURL(name)), let v = try? decoder.decode(PlayValue.self, from: d) {
-                cached[name] = v
+        // every view saved here, listed or not: MAChat and Translate are in no list, and
+        // each read of the list wiped theirs (2026-12-26). A tab that is gone took its file along.
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where file.hasPrefix("view-") && file.hasSuffix(".json") {
+            if let d = try? Data(contentsOf: folder.appendingPathComponent(file)), let v = try? decoder.decode(PlayValue.self, from: d) {
+                cached[String(file.dropFirst(5).dropLast(5))] = v
             }
         }
         for name in Set(views.keys).union(cached.keys) { put(name, cached[name]) }
@@ -191,6 +200,7 @@ final class PlaygroundStore: ObservableObject {
         guard asked == taps[name, default: 0], unanswered[name, default: 0] == 0 else { return false }
         put(name, v)
         save(v, to: viewURL(name))
+        if refusedAway { refusal = nil; refusedAway = false }
         await PlayFiles.keepCopies(view: v, api: api)       // a task's files, when every device keeps them
         return true
     }
@@ -239,7 +249,7 @@ final class PlaygroundStore: ObservableObject {
                 refusal = said["message"].string.isEmpty ? nil : said["message"].string
             }
         } catch {
-            refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            refuse(error)
             // refused (or cancelled): nothing will make it, so it is not left looking made
             if !local.isEmpty { settle(tab: tab, local: local, id: nil, queued: false) }
         }
@@ -291,7 +301,7 @@ final class PlaygroundStore: ObservableObject {
                 // refused or cancelled: not counted, so it comes off the card again
                 l.pending -= d
                 if !APIClient.isCancellation(error) {
-                    refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                    refuse(error)
                 }
             }
             unanswered[tab, default: 0] -= 1
@@ -393,7 +403,7 @@ final class PlaygroundStore: ObservableObject {
                     return .obj(["open_path": .str(url.path)])
                 }
             } catch {
-                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                refuse(error)
             }
             return nil
         }
@@ -407,7 +417,7 @@ final class PlaygroundStore: ObservableObject {
                 if reload { await refreshView(tab, api: api) }
                 return got
             } catch {
-                refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+                refuse(error)
                 return nil
             }
         }
@@ -428,7 +438,7 @@ final class PlaygroundStore: ObservableObject {
             if reload { await refreshView(tab, api: api) }
             return try? JSONDecoder().decode(PlayValue.self, from: data)
         } catch {
-            refusal = (error as? APIError)?.serverSentence ?? error.localizedDescription
+            refuse(error)
             return nil
         }
     }

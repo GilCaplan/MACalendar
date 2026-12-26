@@ -181,7 +181,9 @@ class APIClient: ObservableObject {
         isOnline = true
         Task { [weak self] in
             guard let self else { return }
-            _ = await self.syncPending()
+            // The month listens for this, not for the refresh below: a slow start
+            // that counted as unreachable left the calendar blank.
+            if !(await self.syncPending()) { CalendarNavigator.shared.reload() }
             await self.syncPendingVoice()
             self.requestRefresh()
         }
@@ -455,7 +457,7 @@ class APIClient: ObservableObject {
         // Everything before the "?" — a probe stays a probe with query args on it.
         let isProbe = Self.probePaths.contains(path.prefix(while: { $0 != "?" }).description)
         if isBackingOff && !isProbe {
-            throw APIError.offline("not retrying yet — \(Hub.the) was unreachable a moment ago")
+            throw APIError.offline()
         }
         // A believed-offline probe gets a short leash: its whole job is to
         // find out quickly, and eight seconds of that per poll is the lag.
@@ -686,6 +688,12 @@ class APIClient: ObservableObject {
                 // forever. Drop it and carry on.
                 LocalStore.shared.removePending(change.id)
             }
+        }
+        if synced > 0 {
+            // A read already on its way answers with the server as it was before
+            // these went up, and drew the event just sent off the calendar.
+            CalendarNavigator.shared.reload()
+            requestRefresh()
         }
         return synced > 0
     }
@@ -1048,7 +1056,7 @@ class APIClient: ObservableObject {
     /// skip the refresh it would otherwise do straight afterwards. Nil when
     /// the Mac is unreachable — which is not an error, it is Tuesday.
     @discardableResult
-    func bootstrap(year: Int, month: Int, israel: Bool = true) async -> String? {
+    func bootstrap(year: Int, month: Int, israel: Bool = true, refresh: Bool = true) async -> String? {
         guard let data = try? await request(
                 "/sync/bootstrap?year=\(year)&month=\(month)&israel=\(israel ? 1 : 0)"),
               let snap = try? JSONDecoder().decode(BootstrapSnapshot.self, from: data)
@@ -1068,7 +1076,7 @@ class APIClient: ObservableObject {
         if let rules = snap.categoryRules { Labeller.shared.update(categoryRules: rules) }
         // The learned labellers, when a retrain changed them (hourly check).
         Task { await Labeller.shared.refreshModels(api: self) }
-        requestRefresh()
+        if refresh { requestRefresh() }
         return snap.token
     }
 
@@ -1778,7 +1786,7 @@ class APIClient: ObservableObject {
         guard !base.isEmpty, let url = URL(string: base + "/voice") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         // Same pipeline as /voice/stream, run synchronously instead of
         // reported step by step — same 120 s budget, or a deep-track command
         // (p50 ~40 s, p95 ~84 s per dataset/RESULTS.md) times out client-side
@@ -1865,7 +1873,7 @@ class APIClient: ObservableObject {
         // A 120 s timeout is right for a Mac that is thinking and wrong for one
         // that is not there: without this the phone sat on a finished recording
         // for two minutes before queueing it.
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
@@ -1912,7 +1920,7 @@ class APIClient: ObservableObject {
         guard !base.isEmpty, let url = URL(string: base + "/voice/stream") else {
             throw APIError.badURL
         }
-        if isBackingOff { throw APIError.offline("\(Hub.the) was unreachable a moment ago") }
+        if isBackingOff { throw APIError.offline() }
         var req = URLRequest(url: url, timeoutInterval: 120)
         req.httpMethod = "POST"
         authorize(&req)
@@ -2419,7 +2427,7 @@ enum APIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .badURL:
-            return "Server URL is not configured. Go to Settings and enter your "
+            return "Server URL is not configured. Go to Settings and enter "
                 + "the server's Tailscale address (\(AppSettings.defaultServerURL))."
         case .offline(APIClient.cancelledReason):
             return "Stopped before \(Hub.the) answered."          // the screen went away; the server did not

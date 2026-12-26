@@ -42,6 +42,7 @@ _DAY_LIST_RE = re.compile(
     rf"\b(?:(?:every|each|on)\s+{_DAY}|(?:{'|'.join(_FULL)})s)"
     rf"(?:\s*(?:,|&|\band\b|\bor\b)\s*(?:and\s+)?{_DAY}\b)*", re.I)
 
+_FEW = r"(?:\d{1,2}|two|three|four|five|six)"
 #: (pattern, cadence, needs_announcing) — order matters, first match wins.
 _PATTERNS = [
     # THE FORMS THE DEEP READER KNEW AND THIS ONE DID NOT (2026-09-25). Board D
@@ -50,7 +51,9 @@ _PATTERNS = [
     # "every other day" (read as WEEKLY) booked a one-off or the wrong series
     # on the fast path. Same cadence and the same rounding as
     # `decompose_validate.resolve.resolve_recurrence`, so the tracks agree.
-    (r"\bevery\s+other\s+day\b", "daily", True),         # rounded: every 2 days
+    (rf"\bevery\s+(?:other|second|third|{_FEW})\s+days?\b", "daily", True),         # rounded: every 2, 3 days
+    (rf"\bevery\s+{_FEW}\s+weeks\b", "weekly", True), (rf"\bevery\s+{_FEW}\s+months\b", "monthly", True),
+    (rf"\bevery\s+(?:second|third)\s+(?:week|{_DAY})\b(?!\s+of\b)", "weekly", True),
     (r"\bevery\s+weekend\b|\bweekends\b", "weekly", True),  # rounded: Sat+Sun
     (r"\bonce\s+a\s+week\b|\bonce\s+weekly\b", "weekly", False),
     (r"\bonce\s+a\s+month\b", "monthly", False),

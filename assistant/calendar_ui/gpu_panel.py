@@ -36,6 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from assistant.calendar_ui.info_tip import MUTED
 from assistant.host.servers_panel import Api, Asker, AsksWhenShown, http_api
 
 NO_GPU = ("No graphics card is answering. Models never run on the processor, so what "
@@ -46,6 +47,12 @@ KIND = {"nvidia": "NVIDIA", "amd": "AMD", "intel": "Intel", "apple": "Apple", "c
 
 def gb(mib) -> str:
     return "?" if mib is None else f"{mib / 1024:.1f} GB"
+
+
+def _narrow(box: QComboBox) -> None:
+    """As wide as its place, not as its longest choice: that pushed the page's right side out of sight."""
+    box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+    box.setMinimumContentsLength(16)
 
 
 def stats_line(d: dict) -> str:
@@ -100,7 +107,8 @@ class DeviceTile(QFrame):
                 self.use.toggled.connect(lambda _on: on_toggle())
             g.addWidget(self.use, 0, 1, alignment=Qt.AlignmentFlag.AlignRight)
         sub = QLabel(badge(d))
-        sub.setStyleSheet("color: palette(placeholder-text); font-size: 11px;")
+        sub.setStyleSheet(MUTED + " font-size: 11px;")
+        sub.setWordWrap(True)
         g.addWidget(sub, 1, 0, 1, 2)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
@@ -112,9 +120,11 @@ class DeviceTile(QFrame):
         g.addWidget(self.bar, 2, 0, 1, 2)
         self.stats = QLabel(stats_line(d))
         self.stats.setStyleSheet("font-size: 11px;")
+        self.stats.setWordWrap(True)             # two tiles side by side were cut at the right
         g.addWidget(self.stats, 3, 0, 1, 2)
         if not d.get("usable", True):
-            why = QLabel(f"Can't be used: {html.escape(d.get('why') or '')}")
+            why = QLabel(f"Can't be used: {d.get('why') or ''}")
+            why.setTextFormat(Qt.TextFormat.PlainText)
             why.setStyleSheet("color: #e5484d; font-size: 11px;")
             why.setWordWrap(True)
             g.addWidget(why, 4, 0, 1, 2)
@@ -144,6 +154,7 @@ class GpuPanel(AsksWhenShown, QWidget):
         row.addWidget(QLabel("Models run:"))
         self.mode = QComboBox()
         self.mode.setObjectName("gpu_mode")
+        _narrow(self.mode)
         self.mode.setToolTip(
             "Automatic: a model stays where it is loaded; else it goes to one card "
             "with room for all of it, its context counted; else it is split over "
@@ -173,6 +184,11 @@ class GpuPanel(AsksWhenShown, QWidget):
         self.table.setMinimumHeight(200)
         lay.addWidget(self.table, 1)
 
+        self.none = QLabel("")
+        self.none.setStyleSheet(MUTED)
+        self.none.setWordWrap(True)
+        self.none.hide()
+        lay.addWidget(self.none)
         self.error = QLabel("")
         self.error.setStyleSheet("color: #e5484d;")
         self.error.setWordWrap(True)
@@ -240,6 +256,7 @@ class GpuPanel(AsksWhenShown, QWidget):
     def _choices(self, got: dict, m: dict) -> QComboBox:
         """The model's device list; one it will not fit on cannot be picked."""
         pick = QComboBox()
+        _narrow(pick)
         pick.addItem("Automatic", "auto")
         for c in got.get("cards", []):
             pick.addItem(c["name"], c["id"])
@@ -263,6 +280,10 @@ class GpuPanel(AsksWhenShown, QWidget):
         manual = got["mode"] == "manual"
         models = got.get("models", [])
         self.table.setRowCount(len(models))
+        off = not (got.get("server") or {}).get("up", True)
+        self.none.setText("Ollama isn't running, so its models aren't listed here. They are again once it is on."
+                          if off else "No models are installed yet.")
+        self.none.setVisible(off or not models)
         for r, m in enumerate(models):
             self.table.setItem(r, 0, QTableWidgetItem(m.get("label") or m["name"]))
             size = QTableWidgetItem(gb(m.get("size_mib")))

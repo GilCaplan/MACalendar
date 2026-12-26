@@ -84,6 +84,14 @@ Tests: `tests/unit/test_amounts_of_time.py`.
 
 ## Days as people say them
 
+**One thing asked, one thing answered** (`intent/one_thing.py`, `actions/calendar/questions.py`): "when does piano end", "where is
+piano", "how long is piano", "when was my last haircut", "do I have piano this week", "how many times do I have yoga this month".
+"Am I free tomorrow at 3" is a yes or a no, with what comes next; "when am I free tomorrow" gives the free stretches;
+"what's left today" leaves out what is over. "When am I free this week", "do I have time for a run
+tomorrow" and "find me two hours on monday" give the free time, 8 AM to 10 PM, long enough for what was asked.
+"What's due this week" and "what do I need to buy" are answered from the to-dos.
+"Anything after 5 today" and "when do I finish on monday" are answered for those hours.
+
 **What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
 the evening" is the 6th, not six o'clock; "friday night at 10" is 22:00; a day misspelled by one
 letter ("tommorow", "teusday") is that day, unless the word is one of its own; "the first of every
@@ -104,11 +112,48 @@ too; "until" leaves its day out. With an hour said, it is that hour each day. "b
 wednesday" is a choice of one day when booking, and all of them in a question. "What do I have from
 monday to wednesday", "next week" and "next month" are answered for all those days, each event with
 its day; "next tuesday" is that Tuesday; "what's next" looks two months ahead, not only at today.
-A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
+"Sunday to Tuesday" said bare, "for 5 days starting January 11" and "Lena is visiting from January 18 to
+21" are read too, whoever built the event (`_rule_days_joined`). "Next weekend" is the one of the next
+calendar week. A series said to run "for a month" or "for the next 6 weeks" stops then (`intent/series_end.py`).
 **Where:** `assistant/intent/day_range.py` (the one reader, used by the rule parser, FastRule's build,
 segmentation's time finder and the chat's `question.py`); `CalendarIntent.several_days`,
 `QueryScheduleIntent.last`; `QueryScheduleAction`. The phone with no computer reads the same shapes itself
 (`DateParse.several` and `asked` in `LocalEngine.swift`). Tests: `tests/unit/test_day_range.py`, `test_phone_engine.py`.
+A range past midnight ("night shift tomorrow 8pm to 6am", "movie 11pm to midnight") is one event ending the next
+morning, when both halves of the day are said; the calendar draws it to the end of its day (`resolve.overnight`).
+"From 8 to 4" is 08:00 to 16:00 (20:00 to 04:00 of a night shift), "monday 9-5" is read as "monday from 9 to 5", and
+"move X to 4" is 16:00, like any bare hour. "From 2 to 4" in a move is where it was and where it goes.
+"Drop off the car", "clean out the garage" are to-dos, "call off yoga" cancels it, "I'm seeing Dana on sunday" adds it, "how busy am I on sunday" and "how long until piano" are answered. "Meetings at 9, 11 and 2 on monday" is three, "another one at 12" is another of the same, "what else do I have that day" is about the day just said, "rent is due on the 1st" is a to-do and "the plumber is coming on monday" an event. "Piano is at 5 instead of 4 on sunday" and "the physio is now an hour long" change that event; "move the standup to 10 and make it an hour" changes the standup twice; "what did I do on thursday" is the thursday behind. A follow-up within ten minutes is about the last thing touched: "make it 5", "sorry, I meant wednesday", "make it an hour longer", "it's at the clinic", "make it urgent", "mark it as done", "delete it", "when is it", "same time on thursday", "mark them as done"; "also eggs" goes on with the list and "and tuesday?" with the question (`ingest/follow_up.py`). "Delete eye test and yoga" takes off both when both are there, and of two changes in one sentence each keeps its own words. "Move physio to wednesday and yoga to thursday" is two moves, "tomorrow's gym" is the gym on that day, "the standup" is never the one other thing that day, "my 3 o'clock" is an event by its hour, and "how does my week look", "my busiest day" and "free tomorrow afternoon" are answered. A change needs most of the name: "delete ear test" does not take off the eye test (`common/naming.py`). "Around 7", "before dinner" and "by 5pm on tuesday" are times and not names, "2 hours on tuesday evening" is two hours of it, "change the haircut to beard trim" is another name, and "I won't make it to lunch, move it to monday" moves lunch. "Every sunday and tuesday at 4 starting in january" begins on the first of those days in January, and "every morning for the next month" runs a month from today. "Don't let me forget to pay the rent", "make sure I pay the rent" and "urgent: pay the rent" are the to-do "pay the rent", the last at high priority; "add a to-do to call the plumber" is a to-do. "What do I have in January", "in the last week of January" and "the week of January 10" cover those days; "what's my first thing on monday", "when does my day end tomorrow", "what's after physio" and "did I already add the dentist" are answered by that one event. "Wednesday, no wait, Thursday at 4" is Thursday, "at 6:40am landing 11:05" ends at 11:05, and "I'm away January 24 until the 28th" is those days. "What can you do" and a question about the weather get a plain answer. "Do I have anything urgent" and "what did I finish this week" read the to-dos; "what time is it", "what's the next holiday", "when does Shabbat start" and "when is Purim" are answered. "Put the dentist at 10 on Monday not 9", "extend the kickoff until 5" and "bump groceries to tomorrow" change what is there. "Is the gym at 6 or 7" is a question, and inviting someone to an event, splitting one, "make physio earlier" and "running late" are answered with what to say instead. A timer, and a reminder counted back from an event, are said to be out of reach.
+A part of the day with no hour is its hours: "call mom tonight" is 19:00 to 22:00, or starts at 19:00 for the length said.
+"Movie night" and "game night" are names. "The first monday of the month" is the next one still to come; a monthly
+repeat keeps its date in the month, not its weekday.
+"Every day except friday" repeats on the other days. "Cancel all yoga classes", "delete the yoga series", "move all yoga to 8pm" and "from now on yoga is at 8pm" change every one from today on, and "cancel yoga" says the rest of the series stays. "Move water the plants to general", "make it due on sunday", "add a note to buy groceries saying get oat milk" (added to the notes, never over them) and "add eggs to groceries" (a tag of theirs) change or file the to-do. "Cancel yoga this week" names no day, so it changes nothing, says which days have it and asks for one (DEVQA Q22). A phone by itself reads lists of days, "every day except" and "finish X by friday" the same way, and leaves a whole-series change, a swap and an undo unread. "Every day this week" ends on Saturday. "Wake me up at 6:30" is the morning. "5 january 15:20" is the 5th. "Block off friday afternoon" holds 12 to 6, "block off friday" the whole day. "Move my last event tomorrow to 9pm" and "delete my first event on monday" find it by where it comes in that day; "cancel my next meeting" only names it when nothing says it is a meeting. A day said right after the name ("move yoga tomorrow to 9pm") is the day it is on. "Push the call by an hour", "when am I seeing priya" and "what day is january 5" are read. "The 1st and 15th" and "the 3rd and 10th of february" book both, "lunch with mom and dad" invites both, and "when is the report due" answers from the to-do list. "Five past nine", "at ten to six" and "half nine" are 9:05, 5:50 and 9:30; "ten to six" with no "at" is left as a range. "A week from monday", "monday week", "a week on tuesday" and "a fortnight today" are that date, and "pop the dentist in the diary" adds it.
+"Gym on monday and wednesday at 7" books both, and so does "gym mon wed fri"; "gym on monday and yoga on wednesday" is two
+things, a day each. "Meeting 9 to 10:30 on tuesday" is those hours without the word "from", and hours said for one thing stay
+with it. When no time was said, the reply says which it used.
+
+**Nothing is changed or deleted unless told.** "Don't cancel yoga", "I might cancel yoga" and "why was yoga deleted" leave it
+alone and say so; "did I cancel yoga" says when it is; "remind me to cancel yoga" is a to-do. News counts as telling: "yoga is
+cancelled", "yoga moved to 7", "the meeting is at 11, not 10". What one change cannot do is said, not tried on the nearest
+event: swapping two events, "undo that", "clear my schedule for tomorrow". "Start piano half an hour earlier" and "finish piano
+15 minutes early" move that edge; "finish the slides before monday" is a new to-do.
+
+**To-dos, told or changed.** "Water the plants is done", "I watered the plants", "I already bought groceries" tick the to-do of that
+name; "uncheck X" and "mark X as not done" untick it. "Make X high priority" and "rename X to Y" keep the whole name. "What are my
+overdue tasks" reads those; "what's on my shopping list" reads what is tagged Groceries when no list has that name.
+
+## Changing and asking about what is booked, as people say it
+
+**What:** "move the car service to sunday" puts it there, and "move tuesday's yoga to thursday" takes
+that one; "postpone the eye test by a week", "a day earlier", "change it to 90 minutes", "make it end
+at 1pm" and "set the location of the eye test to …" change that and keep the rest. "Skip yoga on
+tuesday" removes that one; "delete the haircut and the eye test" removes both. A delete or a change
+that finds nothing says so and never books an event of that name. "When is my eye test" and "what time
+is choir" answer with its day and hour. "Every second tuesday" and "every three days" are kept as the
+nearest repeat there is, and the reply says so.
+**Where:** `intent/amounts.py`, `targeting._rule_anaphor_guard`, `object_rules.books_instead` (used by
+`_recheck_not_found` and `llmjudge/rescue.py`), the rule parser's `_SETS_AN_EDGE`, `_SETS_THE_PLACE`
+and `_WHEN_IS`, `QueryScheduleIntent.title`, `intent/recurrence.py`. Tests: `tests/unit/test_changes_by_voice.py`.
 
 ## The installer: one file per OS
 
@@ -1914,7 +1959,8 @@ stay the same (`_say`), since the game reads its queue after every answer.
 free, what is still open, or "what if I moved choir to tomorrow?". It can offer
 a change; a button does it. In its settings: which tabs it may see (calendar and
 to-dos on; timer, coursework and workout off to begin with), the answer's length,
-its tone (four manners or five invented characters, plus your own words)
+its tone (four manners or five invented characters, plus your own words; a character
+answers plainly first, then adds one line of its own that may hold no name, day or number)
 and the model. On the phone the settings button sits beside New, at the top of
 the chat (also in the title's menu).
 **On screen, the same on every device:** the answer in a sentence, and the days
@@ -2023,6 +2069,7 @@ to keep:
   workouts, assignments and tracked time, for the days it names; "what should I do first" gets the to-dos by due date.
   A tab that is off is said to be off, not worked out from events. "And before 9:30?" and "the day after?" keep the
   day of the question before (`question.going_on`).
+  A holiday asked for by name is found however far off, an exercise by its name brings the sets, and "earned" the money.
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in
@@ -2234,9 +2281,10 @@ tab, the window or the app closed, and a restart picks it up by itself
 Nothing outside `languages/` names a language: the chain, the checks, each format
 and both screens ask a `Language` (its alphabet and direction, fonts, commonest
 words, old encodings, the scan reader's file) or read `GET /translate/options`. Adding one is one file
-there, offered once it says the day it was measured. Portuguese, Spanish, Turkish,
-Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have their files and wait for
-that measurement; the last two also for their scan reader's files. An answer in simplified signs where
+there, offered once it says the day it was measured. Portuguese (as Brazil writes), Spanish and Turkish
+are offered since 2026-12-25: on the same 240 FLORES-200 sentences each way, Portuguese scores like French and
+Turkish like Russian or better; Spanish scores like French on 200 news sentences each way. Mandarin (simplified signs) and Cantonese (traditional signs, as Hong Kong writes) have
+their files and are not offered yet; the last two also lack their scan reader's files. An answer in simplified signs where
 traditional ones were asked, or the other way round, fails the script check. Which ones a person translates
 between is picked in the app (**Languages**: a menu on the PC, a row in the choices on
 the phone), two or more of `languages.offered()`, the ones measured on FLORES-200 with
@@ -2465,8 +2513,8 @@ panel, macOS app, external devices.
 
 **What:** the Mac toolbar has a search box: type words to find events (title/
 location/description) and tasks (title/notes), pick a result to jump to its
-date or the Tasks tab; type a date ("2026-10-14", "14/10") to jump straight
-there. iOS gets a magnifying-glass sheet over the offline cache, so it works
+date or the Tasks tab; type a day on its own ("2026-10-14", "14/10", "11.1.2027", "january 11",
+"tomorrow", "monday") to jump straight there, the nearest one when no year is given. iOS gets a magnifying-glass sheet over the offline cache, so it works
 away from the Mac.
 **Where:** Mac `calendar_ui/window.py` (`_on_search`, `_parse_jump_date`);
 server `GET /search` (`db.search_events/search_todos`); iOS

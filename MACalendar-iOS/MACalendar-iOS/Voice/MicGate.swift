@@ -13,6 +13,8 @@ enum MicGate {
     static let duringCall = "Can't record during a call"
     static let busy = "The microphone is busy"
     static let busyBody = "Another app is using it. Try again when it's free."
+    static let off = "The microphone is off for MACalendar"
+    static let offBody = "Turn it on in the iPhone's Settings, under MACalendar, or type the command."
     static let callBody = "Hang up, or try again when the call ends."
 
     /// Why recording must not start, or nil when it may.

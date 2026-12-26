@@ -232,7 +232,8 @@ window.SYSTEM = {
     ]
    ],
    "limits": [
-    "Nothing used unchecked"
+    "Nothing used unchecked",
+    "A place only if you were there, or said “in”"
    ],
    "model": false,
    "planned": []
@@ -831,7 +832,7 @@ window.SYSTEM = {
      "n": 3,
      "out": "… WHERE person_id = ?",
      "say": "Fixed pieces, joined by code",
-     "line": 383,
+     "line": 393,
      "code": [
       "for pid in person_ids:",
       "    where.append(_W_PERSON)",
@@ -846,7 +847,7 @@ window.SYSTEM = {
      "n": 3,
      "out": "1 + 0.1 for Ada + 0.6 for the looks = 1.7",
      "say": "Words, people, looks",
-     "line": 474,
+     "line": 484,
      "code": [
       "score = 1.0 + len(hits) + 0.1 * len(names.get(r[\"id\"], []))",
       "if sims and r[\"id\"] in sims:",
@@ -861,7 +862,7 @@ window.SYSTEM = {
      "n": 1,
      "out": "20 photos, most beach-like first",
      "say": "CLIP sorts what is left",
-     "line": 285,
+     "line": 286,
      "code": [
       "ranked = clip.best(store, looks, allowed=query.narrowed(store, f, ids), k=_more(k))"
      ]
@@ -869,8 +870,8 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "df716208",
- "date": "25 December 2026"
+ "commit": "545c83f5",
+ "date": "26 December 2026"
 };
 </script>
 <script src="levels.js"></script>

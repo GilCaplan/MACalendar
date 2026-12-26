@@ -101,10 +101,11 @@ extension Color {
 /// AppSettings stores it, so it works in a sheet with no environment object.
 struct AccentProminent: ViewModifier {
     @AppStorage("accentColorHex") private var hex = Theme.defaultAccentHex
+    @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
         // the stock style itself: a find-and-replace once turned this into this modifier's own
         // call, which recursed and crashed the phone at launch (test_phone_on_accent holds it)
-        content.buttonStyle(.borderedProminent).foregroundStyle(Theme.onColor(hex: hex))
+        content.buttonStyle(.borderedProminent).foregroundStyle(enabled ? Theme.onColor(hex: hex) : .secondary)
     }
 }
 

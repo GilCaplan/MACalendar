@@ -184,7 +184,7 @@ class Gatekeeper:
             # create_todo). Resolving the store alone would have committed
             # that wrong action, so the lookup must CONFIRM the parse, never
             # merely permit it.
-            m = re.match(r"^\s*(?:please\s+)?rename\s+(.+?)\s+to\s+", text, re.I)
+            m = re.match(r"^\s*(?:please\s+)?rename\s+(?:the\s+|my\s+|an?\s+)?(.+?)\s+to\s+", text, re.I)
             store = _which_store_holds(m.group(1)) if m else None
             parsed_domain = ("task" if any("todo" in n for n, _ in intents)
                              else "event")

@@ -308,6 +308,9 @@ def test_a_price_keeps_its_sign_and_a_page_its_number():
     ("en", "zh", "17,500 people on June 3, 2024 at 4:30 p.m.", "2024年6月3日下午4点30分，1.75万人", "2024年6月3日下午4点30分，1.85万人"),
     ("en", "zh", "35% of 1,008,175,288 people", "10亿零817万5288人的百分之三十五", "10亿零817万5288人的百分之五"),
     ("zh", "en", "二〇二四年，120万人", "In 2024, 1,200,000 people", "In 2023, 1,200,000 people"),
+    ("zh", "en", "周一晚 10：08，20 世纪 60 年代的 400 多万人", "At 10:08 PM on Monday, over 4 million people of the 1960s",
+     "At 10:08 PM on Monday, over 4 million people of the 1970s"),
+    ("yue", "en", "20世紀70年代末有30多萬人", "In the late 1970s there were over 300,000 people", "In the late 1970s there were over 30,000 people"),
     ("en", "yue", "At 10:08 p.m. he paid 25,000,000 dollars", "他在晚上10時08分付了二千五百萬元", "他在上午10時08分付了二千五百萬元"),
     ("en", "tr", "9,000 people at 2:30 p.m.", "Saat 14.30'da 9.000 kişi", "Saat 14.30'da 9.500 kişi"),
 ])
@@ -428,8 +431,6 @@ def test_a_decimal_comma_from_a_language_that_has_one_is_not_thousands():
 
 def test_a_language_nobody_measured_is_known_but_not_offered():
     from assistant.features.translate import ocr
-    for code in ("pt", "es", "tr"):
-        assert languages.get(code).scan[1] and code not in languages.offered()
     for code in ("zh", "yue"):                          # nor is their scan reader's file fetched: no hash yet
         assert languages.get(code).ocr and languages.get(code).ocr not in ocr.FILES and code not in languages.offered()
 
@@ -447,3 +448,14 @@ def test_an_old_file_is_not_taken_for_chinese():
     for code, enc in (("he", "cp1255"), ("ru", "cp1251"), ("tr", "cp1254"), ("zh", "gb18030"), ("yue", "big5hkscs")):
         text = SAID[code] + "\n" + SAID[code]
         assert decode_text(text.encode(enc)) == text
+
+
+def test_a_space_the_model_lost_between_two_hebrew_words_is_put_back():
+    from assistant.features.translate import checks, languages
+    from assistant.features.translate.languages import dates
+    he, en = languages.get("he"), languages.get("en")
+    got = dates.settle("עדכון אחרוןשיטת תשלום", en, he)
+    assert got == "עדכון אחרון שיטת תשלום" and "spelling" not in checks.problems("Last update Payment method", got, "he", "en")
+    for wrong in ("מםשלה", "חוףיות", "החוףנית"):                # misspellings: still flagged
+        assert dates.settle(wrong, en, he) == wrong
+    assert "spelling" in checks.problems("Government", "מםשלה", "he", "en")

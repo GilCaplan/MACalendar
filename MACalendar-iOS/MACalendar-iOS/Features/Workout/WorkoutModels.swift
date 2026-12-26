@@ -361,6 +361,17 @@ extension DateFormatter {
         f.timeZone = TimeZone.current   // naive local time, matching the Mac backend's convention
         return f
     }()
+
+    /// A time as any side writes it: to the minute (a workout corrected in the
+    /// editor), the second, or with any number of decimals (Python writes six).
+    /// Read strictly, ONE such row emptied the whole list (2026-12-25).
+    static func workoutInstant(_ said: String) -> Date? {
+        let parts = said.replacingOccurrences(of: " ", with: "T").split(separator: ".", maxSplits: 1).map(String.init)
+        guard let clock = parts.first else { return nil }
+        let whole = clock.count == 16 ? clock + ":00" : clock
+        let decimals = parts.count > 1 ? (parts[1] + "00").prefix(3) : "000"
+        return workoutTimestamp.date(from: "\(whole).\(decimals)")
+    }
 }
 
 extension JSONEncoder {
@@ -374,7 +385,14 @@ extension JSONEncoder {
 extension JSONDecoder {
     static let workout: JSONDecoder = {
         let d = JSONDecoder()
-        d.dateDecodingStrategy = .formatted(.workoutTimestamp)
+        d.dateDecodingStrategy = .custom { decoder in
+            let box = try decoder.singleValueContainer()
+            let said = try box.decode(String.self)
+            guard let at = DateFormatter.workoutInstant(said) else {
+                throw DecodingError.dataCorruptedError(in: box, debugDescription: "not a time: \(said)")
+            }
+            return at
+        }
         return d
     }()
 }

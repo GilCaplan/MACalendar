@@ -21,6 +21,10 @@ window.SYSTEM = {
    "one document at a time"
   ],
   [
+   "assistant/features/translate/store.py",
+   "your translations"
+  ],
+  [
    "assistant/features/translate/projects.py",
    "several together"
   ],
@@ -33,11 +37,7 @@ window.SYSTEM = {
    "picks the graphics card"
   ]
  ],
- "planned": [
-  "Portuguese, Spanish, Turkish",
-  "Mandarin, Cantonese",
-  "queue file divided"
- ],
+ "planned": [],
  "examples": [
   {
    "title": "All goes well",
@@ -261,6 +261,10 @@ window.SYSTEM = {
     [
      "assistant/features/translate/formats/image.py",
      "photos"
+    ],
+    [
+     "assistant/features/translate/convert.py",
+     "older kinds, pictures"
     ]
    ],
    "limits": [
@@ -317,10 +321,7 @@ window.SYSTEM = {
     "Signatures never translated"
    ],
    "model": false,
-   "planned": [
-    "PDF file split into read, remove, draw",
-    "each scan clean-up step tested"
-   ]
+   "planned": []
   },
   {
    "id": "translate",
@@ -409,6 +410,10 @@ window.SYSTEM = {
    "fail": "Too long: made smaller, then reported",
    "files": [
     [
+     "assistant/features/translate/formats/pdf_remove.py",
+     "takes the old words off"
+    ],
+    [
      "assistant/features/translate/formats/pdf_draw.py",
      "draws the page"
     ],
@@ -425,9 +430,7 @@ window.SYSTEM = {
     "Pictures and lines untouched"
    ],
    "model": false,
-   "planned": [
-    "uneven rows, leftover words, specks"
-   ]
+   "planned": []
   },
   {
    "id": "report",
@@ -500,14 +503,14 @@ window.SYSTEM = {
   {
    "name": "Languages",
    "icon": "globe",
-   "short": "English, Hebrew and 3 more",
+   "short": "English, Hebrew and 6 more",
    "more": [
-    "Arabic, French, Russian",
+    "Arabic, French, Portuguese, Russian, Spanish, Turkish",
     "Any pair of them"
    ],
    "tech": [
     "One file per language: letters, dates, numbers, fonts",
-    "Planned: five more"
+    "Mandarin, Cantonese: built, not offered yet"
    ]
   }
  ],
@@ -565,6 +568,36 @@ window.SYSTEM = {
     "0": "План на неделю",
     "1": "Встреча в *10:30* в кабинете *4*",
     "b": "Встреча в *10* в кабинете *4*",
+    "s": "A page in English"
+   }
+  },
+  {
+   "name": "Portuguese",
+   "rtl": 0,
+   "to": {
+    "0": "Programação da semana",
+    "1": "Reunião às *10:30* na sala *4*",
+    "b": "Reunião às *10* na sala *4*",
+    "s": "A page in English"
+   }
+  },
+  {
+   "name": "Spanish",
+   "rtl": 0,
+   "to": {
+    "0": "Programa de la semana",
+    "1": "Reunión a las *10:30* en la sala *4*",
+    "b": "Reunión a las *10* en la sala *4*",
+    "s": "A page in English"
+   }
+  },
+  {
+   "name": "Turkish",
+   "rtl": 0,
+   "to": {
+    "0": "Haftalık program",
+    "1": "Toplantı saat *10:30*, oda *4*",
+    "b": "Toplantı saat *10*, oda *4*",
     "s": "A page in English"
    }
   }
@@ -751,7 +784,7 @@ window.SYSTEM = {
       "lo": 1,
       "hi": 3,
       "t": "Originals and results: translations.db",
-      "f": "assistant/features/translate/routes.py"
+      "f": "assistant/features/translate/store.py"
      },
      {
       "id": "cache",
@@ -1085,8 +1118,8 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "df716208",
- "date": "25 December 2026"
+ "commit": "545c83f5",
+ "date": "26 December 2026"
 };
 </script>
 <script src="levels.js"></script>

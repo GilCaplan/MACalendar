@@ -255,6 +255,8 @@ class UpdateEventIntent(BaseIntent):
     shift_minutes: int | None = None      # an hour later: 60, earlier: -60
     stretch_minutes: int | None = None    # 30 minutes longer, or -30 shorter
     length_minutes: int | None = None     # an hour long
+    whole_series: bool = False            # "move ALL yoga": every one from today on (Q98)
+    within: tuple[str, str] | None = None  # "move yoga THIS WEEK to 8pm": its days, first and last
 
     @model_validator(mode="after")
     def require_title_or_time(self) -> "UpdateEventIntent":
@@ -268,6 +270,8 @@ class DeleteEventIntent(BaseIntent):
     match_title: str | None = None    # event name; may be omitted when time uniquely identifies it
     match_date: str | None = None     # narrow by date if provided
     match_start_time: str | None = None  # narrow by time if provided
+    whole_series: bool = False        # "cancel ALL yoga classes": every one from today on (Q98)
+    within: tuple[str, str] | None = None  # "cancel yoga NEXT WEEK": its days, first and last
 
     @model_validator(mode="after")
     def require_title_or_time(self) -> "DeleteEventIntent":
@@ -287,3 +291,8 @@ class QueryScheduleIntent(BaseIntent):
     date: str | None = None  # YYYY-MM-DD
     last: str | None = None  # the last day asked about, when `date` is the first of several
     part: str | None = None  # "morning", "afternoon", "evening" or "night" of that day
+    title: str | None = None  # "when is my eye test": the event asked about by name, whatever its day
+    about: str | None = None  # what is asked (intent/one_thing.py): "when", "end", "where", "free", "gaps", "rest" …
+    at: str | None = None     # "am I free tomorrow at 3": the hour asked about
+    until: str | None = None  # and the end of it, for "from 3 to 5"
+    minutes: int | None = None  # "when do I have two hours free": how long the free time must be

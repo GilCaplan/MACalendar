@@ -289,3 +289,12 @@ def test_a_priority_nobody_gave_is_dropped():
                                               "priority": "high"}]})
     doc = json.loads(draft.draft("call mom, urgent: file taxes", None, today=TODAY, call=call)["json"])
     assert doc["todos"] == [{"title": "Call mom"}, {"title": "File taxes", "priority": "high"}]
+
+
+def test_days_from_one_date_to_another_are_not_hours():
+    call, _ = _fake({"events": [{"said": "trip to porto from 10 to 14 january", "title": "Trip to Porto", "date": "2027-01-10",
+                                 "start_time": "10:00", "end_time": "14:00"}], "todos": []})
+    out = draft.draft("Trip to Porto from 10 to 14 January; pack the camera", None, today=TODAY, call=call)
+    assert json.loads(out["json"])["events"] == [{"title": "Trip to Porto", "date": "2027-01-10", "start_time": "00:00",
+                                                  "end_time": "23:59", "recurrence": "daily", "recurrence_end": "2027-01-14"}]
+    assert out["problems"] == []

@@ -119,7 +119,9 @@ def stacked_layout(events: list[dict], avail_w: int, hour_height: float, min_h: 
         return out + _all_day_chips(out, extra, avail_w - left_pad - right_pad, left_pad, chip_top)
 
     def ev_s(ev): return to_min(ev.get("start_time", "0:00"))
-    def ev_e(ev): return max(to_min(ev.get("end_time", "0:00")), ev_s(ev) + 15)
+    def ev_e(ev):                                     # "9pm to 1am" is drawn to the end of its day
+        s, e = ev_s(ev), to_min(ev.get("end_time", "0:00"))
+        return 24 * 60 if e < s and ev.get("end_time") else max(e, s + 15)
 
     boxes = []
     for ev in sorted(events, key=lambda e: (ev_s(e), -ev_e(e))):

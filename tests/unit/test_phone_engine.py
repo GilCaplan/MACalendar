@@ -49,6 +49,10 @@ def one(actions):
 
 
 @pytest.mark.parametrize("said, kind, title, date, start", [
+    ("call mom tonight", "event", "call mom", "2026-10-02", "19:00"),               # it was 9 in the morning
+    ("run every morning at 6", "event", "run", "2026-10-02", "06:00"),
+    ("book club on the first monday of the month at 8pm", "event", "book club", "2026-10-05", "20:00"),
+    ("dinner with Dana on saturday the 10th at 7", "event", "dinner with Dana", "2026-10-10", "19:00"),
     ("dentist tomorrow at 3", "event", "dentist", "2026-10-03", "15:00"),          # bare hour 1-8 is PM
     ("gym at 7 in the morning", "event", "gym", "2026-10-02", "07:00"),
     ("lunch with Dana on monday", "event", "lunch with Dana", "2026-10-05", "09:00"),   # Q47: a person on a day
@@ -63,6 +67,49 @@ def test_what_a_create_means(engine, said, kind, title, date, start):
     a = one(engine(said))
     assert (a["op"], a["kind"], a["title"]) == ("create", kind, title)
     assert a.get("date") == date and a.get("start") == start
+
+
+@pytest.mark.parametrize("said, want", [                    # NOW is friday 2026-10-02
+    ("gym on monday and wednesday at 6pm", [("gym", "2026-10-05", "18:00"), ("gym", "2026-10-07", "18:00")]),
+    ("gym on monday at 7 and yoga on wednesday at 8", [("gym", "2026-10-05", "19:00"), ("yoga", "2026-10-07", "20:00")]),
+    ("dentist on the 5th and the 7th at 9", [("dentist", "2026-10-05", "09:00"), ("dentist", "2026-10-07", "09:00")]),
+    ("dentist on the 5th and 7th at 9", [("dentist", "2026-10-05", "09:00"), ("dentist", "2026-10-07", "09:00")]),
+    ("dentist on the 3rd and 10th of february at 9", [("dentist", "2027-02-03", "09:00"), ("dentist", "2027-02-10", "09:00")]),
+])
+def test_every_day_in_a_list_is_booked(engine, said, want):
+    assert [(a["title"], a["date"], a["start"]) for a in engine(said)] == want     # one, called "gym and wednesday"
+
+
+@pytest.mark.parametrize("said, date, start", [             # the Mac's own answers (test_changes_by_voice)
+    ("yoga a week from monday at 5pm", "2026-10-12", "17:00"),              # was that monday
+    ("yoga monday week at half five", "2026-10-12", "17:30"),
+    ("yoga a week from tomorrow at 5pm", "2026-10-10", "17:00"),
+    ("yoga a fortnight today at 5pm", "2026-10-16", "17:00"),
+    ("yoga tomorrow at ten to six", "2026-10-03", "17:50")])
+def test_a_day_counted_in_weeks_and_a_clock_in_words(engine, said, date, start):
+    a = one(engine(said))
+    assert (a["title"], a["date"], a["start"]) == ("yoga", date, start)
+
+
+def test_every_day_but_one(engine):
+    a = one(engine("yoga every day at 7am except friday"))
+    assert a["title"] == "yoga" and a["recur_days"] == ["sunday", "monday", "tuesday", "wednesday", "thursday"]
+
+
+@pytest.mark.parametrize("said", ["don't cancel yoga", "swap piano and yoga", "undo that", "cancel all yoga classes",
+                                  "delete the yoga series", "from now on yoga is at 8pm"])
+def test_what_it_cannot_do_is_left_unread(engine, said):
+    assert engine(said) == []                               # each was a to-do of those words, or one of the series
+
+
+def test_two_weeks_from_now_on_a_calendar_is_a_date(engine):
+    assert one(engine("mark two weeks from now on my calendar as my birthday"))["title"] == "my birthday"
+
+
+def test_to_be_finished_by_a_day_is_still_to_do(engine):
+    assert one(engine("finish the report by friday"))["op"] == "create"
+    assert one(engine("finish the laundry"))["op"] == "complete"
+    assert one(engine("don't forget to buy milk"))["title"] == "buy milk"
 
 
 def test_a_series_gets_its_cadence_and_the_default_end(engine):
@@ -154,6 +201,8 @@ def test_moves_ticks_and_questions(engine):
     assert (m["op"], m["date"], m["start"], m["match"]) == ("update", "2026-10-05", "16:00", 1)
     p = one(engine("push the team meeting on monday back an hour", ROWS))
     assert p["shift_minutes"] == 60
+    assert one(engine("push the team meeting on monday an hour later", ROWS))["shift_minutes"] == 60
+    assert one(engine("push the dentist by 30 minutes", ROWS))["shift_minutes"] == 30       # was a to-do of those words
     t = one(engine("mark buy milk as done", ROWS))
     assert (t["op"], t["match"]) == ("complete", 4)
     q = one(engine("what do i have tomorrow"))

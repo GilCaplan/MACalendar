@@ -14,7 +14,11 @@ final class CalendarNavigator: ObservableObject {
     static let shared = CalendarNavigator()
 
     /// The day the week/day views are showing, and what a new event defaults to.
-    @Published var selectedDate = Date()
+    @Published var selectedDate = Date() {
+        didSet {                    // any later pick wins over the mark made in Month
+            if let m = markedDate, !Calendar.current.isDate(m, inSameDayAs: selectedDate) { markedDate = nil }
+        }
+    }
     /// The month the grid is showing. Usually follows `selectedDate`; they part
     /// company while you page through months without picking a day.
     @Published var viewedDate = Date()
@@ -98,6 +102,8 @@ struct CalendarTabView: View {
     @State private var monthHolyWindows: [HolyWindow] = []
     @State private var loadingMonth = false
     @State private var showCreateSheet = false
+    /// A recording or its answer is on the screen.
+    @State private var micBusy = false
     /// An event opened from outside the calendar (a task's "Open Event").
     @State private var openedEvent: CalendarEvent?
     @State private var showSearch = false
@@ -315,13 +321,12 @@ struct CalendarTabView: View {
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if !focused {
                         HStack(spacing: 20) {
                             VoiceButton(onRefresh: { refresh in
                                 if refresh == "events" || refresh == "both" {
                                     Task { await loadMonth() }
                                 }
-                            })
+                            }, onBusy: { micBusy = $0 })
 
                             Button {
                                 showCreateSheet = true
@@ -336,7 +341,11 @@ struct CalendarTabView: View {
                             }
                         }
                         .padding(.bottom, 24)
-                        }
+                        // Sideways hides the buttons but keeps them: taken away, a
+                        // recording under way was lost with them.
+                        .opacity(focused && !micBusy ? 0 : 1)
+                        .allowsHitTesting(!focused || micBusy)
+                        .accessibilityHidden(focused && !micBusy)
                     }
                 }
         // Something outside the calendar moved the month on (a reminder tap, the
@@ -410,7 +419,7 @@ struct CalendarTabView: View {
         guard let saturday = cal.date(byAdding: .day, value: 6, to: sunday) else { return "" }
         let f = DateFormatter()
         f.dateFormat = "MMM d"
-        let year = Calendar.current.component(.year, from: sunday)
+        let year = Calendar.current.component(.year, from: saturday)
         return "\(f.string(from: sunday)) – \(f.string(from: saturday)), \(year)"
     }
 

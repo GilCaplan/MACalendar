@@ -207,7 +207,13 @@ def _guard_inventions(got, item: Item, state: EngineState):
                 state.add_fix("generate", "title_frame_trimmed", title[:40], framed[:40],
                               note="the command frame is not the thing asked for")
                 intent.title = title = framed
-            if not _grounded_title(title, item.text):
+            # "Afternoon tea friday": segmentation gave the afternoon to the time and
+            # "tea" to the item, so the model's "Tea Afternoon" read as invented
+            whole = re.search(rf"\b(?:morning|afternoon|evening|night)\s+{re.escape(item.text.strip())}\b",
+                              state.text or "", re.I) if item.text.strip() else None
+            if whole and not _grounded_title(title, item.text) and _grounded_title(title, whole[0]):
+                intent.title = title = whole[0]
+            elif not _grounded_title(title, item.text):
                 trimmed = _minus_named_day(title, item)
                 if trimmed and _grounded_title(trimmed, item.text):
                     state.add_fix("generate", "named_day_trimmed", title[:40], trimmed[:40],

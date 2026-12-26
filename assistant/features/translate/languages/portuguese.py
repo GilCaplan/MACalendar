@@ -6,7 +6,7 @@ from assistant.features.translate.languages.scripts import LATIN
 
 LANGUAGE = Language(                       # as written in Brazil
     code="pt", name="Portuguese", script=LATIN, tag="pt-BR",
-    ocr="por", scan=("fast", "c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb"),
+    offered="2026-12-25", ocr="por", scan=("fast", "c4932b937207a9514b7514d518b931a99938c02a28a5a5a553f8599ed58b7deb"),
     fonts=("times", "arial", "calibri", "georgia", "courier"),
     common=frozenset("o os as do da dos das em um uma no na nos nas ao que de e é com para por não mais ou foi são "
                      "como seu sua você ele pelo pela também quando isso".split()),

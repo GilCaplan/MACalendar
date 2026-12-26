@@ -46,6 +46,8 @@ run. The slot check still runs; it never needed a model.
 
 from __future__ import annotations
 
+import re
+
 from assistant.engine.llmjudge import findings as F
 from assistant.engine.llmjudge import verdict
 from assistant.engine.llmjudge.findings import ROUTE  # noqa: F401
@@ -127,6 +129,11 @@ def _flag_panel_items(state, found) -> None:
                              judge_result="not_asked", item_id=it.id)
 
 
+#: "start_time = 09:00 (9am) — nothing in the words said it" is for the trace
+_SAID_AS = {"start_time": "time", "end_time": "end", "date": "day"}
+_ASSUMED = re.compile(r"(start_time|end_time|date) = \S+ \((.+?)\) — nothing in the words")
+
+
 def notices(state) -> list[str]:
     """What to TELL the speaker about objects that committed with an assumption.
 
@@ -139,7 +146,9 @@ def notices(state) -> list[str]:
     for f in state.findings:
         if F.route(f.type) != F.COMMIT_FLAGGED:
             continue
-        msg = f"I went ahead, but {f.detail}."
+        assumed = _ASSUMED.match(f.detail or "")
+        msg = (f"No {_SAID_AS[assumed[1]]} was said, so I used {assumed[2]}." if assumed
+               else f"I went ahead, but {f.detail}.")
         if msg not in seen:
             seen.add(msg)
             out.append(msg)

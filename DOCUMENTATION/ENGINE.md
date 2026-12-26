@@ -140,7 +140,8 @@ Reads `raw_text`; writes `text`, `corrections`, `needs_edit`, `ignored`.
 Stop-word strip → spoken-noise cleanup (`intent/cleanup.strip_spoken_noise`)
 → command-frame and misspelled-command-word repair (`repair_command_frames`) →
 trivial-transcript filter (a false start is ignored AND not remembered) →
-`apply_vocab` (confident fixes, phonetic matching) → the
+`apply_vocab` (confident fixes, phonetic matching) → `follow_up.name_it` ("it" is
+the last thing touched, by name, for ten minutes) → the
 confidence gate: doubtful words with `engine.confirm_transcript` on and a
 client that declared `supports_edit` become a `needs_edit` response — the
 client shows an editor and resubmits with `edited_from`. A changed word is
@@ -228,6 +229,11 @@ the NAMED rules — for edits `anaphor_guard`, `move_time_fill`; for creates
 `passed_clock_means_tomorrow`, `now_means_now`, `morning_title_guard`,
 `junk_event_drop`, `max_duration_cap`, `quiet_hours_flag`; then over all of
 them `question_creates_nothing`, `question_mutates_nothing`,
+`only_when_told` ("don't cancel X", "did I cancel X" change nothing),
+`each_day_listed` ("gym on monday and wednesday" is one on each day),
+`moved_to_the_coming_one` ("move piano to friday", said on a Friday, is next Friday),
+`the_whole_series` ("cancel all yoga classes": every one from today on, never when a day or a limit is named),
+`more_than_one_change` ("swap X and Y", "undo that", "clear my schedule" are answered, not tried),
 `cadence_round_and_announce` (the `_rule_` prefix is dropped here; `now_means_now`
 keeps its name but since 2026-10-01 covers every word that names a time —
 `intent/time_words.py`, DEVQA Q82 — not only "now") — and the

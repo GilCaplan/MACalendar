@@ -57,9 +57,10 @@ def test_a_verbless_ask_is_neither_split_nor_built():
     conjuncts, and FastRule cannot read an operation out of a bare noun."""
     assert len(_items("gym tomorrow at 7 and milk")) == 1, \
         "a verbless conjunct now splits — rule 1 of the rewrite prompt is stale"
-    got = _built("dentist appointment next tuesday at 3pm")
-    assert got[0][0] == "Defer", \
+    assert _built("milk")[0][0] == "Defer", \
         "a verbless ask now builds — rule 1 is stale"
+    # a name with its own day is the one that does build, since 2026-12-26
+    assert _built("dentist appointment next tuesday at 3pm")[0][:2] == ("create_event", "dentist appointment")
 
 
 def test_verb_initial_asks_split_cleanly():

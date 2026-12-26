@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import re
 
+from assistant.engine.ingest.follow_up import is_follow_up, name_it
 from assistant.engine.state import EngineState
 
 logger = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ _BUILTIN_STOP_PATTERNS = [
     # 53 transcripts end in "done", all after one of these four words and
     # every one of them a completion; real speech ends in "done" 0 times in
     # 4,199, because it is peeled at recording time as well.
-    r"(?<!\bas\s)(?<!\bis\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b",
+    r"(?<!\bas\s)(?<!\bnot\s)(?<!\bis\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b",
     r"\bstop\b",
     r"\bsubmit\b",
     r"\bconfirm\b",
@@ -86,7 +87,30 @@ _STOP_RE = build_stop_re()
 #:
 #: That second exclusion is why the look-ahead exists: without it the repair
 #: eats a real sentence, which is the failure this file is most careful about.
+_A_DAY = r"(?:(?:next|this)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)"
+#: how a question or a command opens: these are not somebody telling us news
+_ASKS = (r"(?:is|was|has|are|if|why|when|what|who|which|did|does|do|can|could|will|i|we|it|he|she|they|you|"
+         r"add|remind|note|tell|say|write|book|schedule|create|make|set|put|change|update|mark|show|check|move|cancel|delete)\b")
+_AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)"
+from assistant.intent.amounts import AMOUNT as _AMOUNT
+
 _FRAME_REPAIRS = [
+    (re.compile(r"^\s*((?:please\s+)?)bump\s+(?!into\b|up\b|.*\bpriority\b)(?=\S.*\s(?:to|by|until|till)\s)", re.I), r"\1move "),
+    # "put the dentist at 10 on monday not 9" booked a "dentist not 9" (2026-12-26)
+    (re.compile(rf"^\s*(?:please\s+)?(?:put|have|make)\s+((?:the|my)\s+\S+(?:\s+\S+){{0,3}}?)\s+(?:at\s+)?(\d[\d:]*(?:\s?[ap]m)?)(\s+(?:on\s+)?{_A_DAY})?,?\s+(?:and\s+)?(?:not|instead\s+of|rather\s+than)\s+(?:at\s+)?\d[\d:]*(?:\s?[ap]m)?[\s.!]*$", re.I),
+     lambda m: f"move {m[1]}{m[3] or ''} to {m[2]}"),
+    (re.compile(r"^\s*(?:please\s+)?(?:extend|stretch)\s+((?:the\s+|my\s+)?\S+(?:\s+\S+){0,3}?)\s+(?:until|till|to)\s+(\d[\d:]*(?:\s?[ap]m)?|noon)[\s.!]*$", re.I), r"make \1 end at \2"),
+    (re.compile(r"^\s*remind\s+me\s+((?:on\s+(?:my|the)\s+way\s+(?:home|to\s+work|back)|when\s+i(?:'m|\s+am|\s+get)\s+(?:home|to\s+work|back|at\s+work)))\s*,?\s+to\s+(\S.*?)[\s.!]*$", re.I), r"remind me to \2 \1"),
+    # "delete physio and delete yoga": one verb for both, as "delete physio and yoga" is read
+    (re.compile(r"^(\s*(?:please\s+)?(delete|cancel|remove)\s+(?!.*\b(?:day|today|tonight|tomorrow|week|\w+day|list|from|at|on)\b)\S+(?:\s+\S+){0,3}?)\s*,?\s+and\s+(?:then\s+)?\2\s+(?=\S+(?:\s+\S+){0,3}[\s.!]*$)", re.I), r"\1 and "),
+    # the arrival is the end: "flight at 6:40am landing 11:05" ended after an hour (2026-12-26)
+    (re.compile(r"\b(?:at\s+|from\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I), r"from \1 to \2"),
+    (re.compile(r"^\s*(train|bus|ferry)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
+    # "i'm away january 24 until the 28th"
+    (re.compile(rf"^\s*(?:i\s*['\u2019]?m|i\s+am|we\s*['\u2019]?re|we\s+are)\s+(?:going\s+to\s+be\s+)?(?:on\s+)?(away|abroad|vacation|holiday|out\s+of\s+(?:the\s+)?office)\s+(?=\S.*(?:\d|{_A_DAY}))", re.I), r"add \1 "),
+    # "reading" and "walk" begin a question or a command, and were no name for anything
+    (re.compile(rf"^\s*reading\s+(?=(?:on\s+|at\s+\d|for\s+{_AMOUNT}|{_A_DAY}))", re.I), "add reading "),
+    (re.compile(rf"^\s*(?!{_ASKS})([a-z]+)\s+in\s+({_AMOUNT})[\s.!]*$", re.I), r"add \1 in \2"),
     (re.compile(r"\b(?:rewind|remine|rewined|reminde)\s+(?:me|mee|mi|mitt|meet)\s+to\b"
                 r"(?!\s+(?:the|a|an|my|that|this|it|here|there)\b)", re.I),
      "remind me to"),
@@ -105,6 +129,89 @@ _FRAME_REPAIRS = [
     # 13,000 commands before adding: fires on none of them.
     (re.compile(r"^\s*the\s+event\s+(now|right\s+now|today|tonight|tomorrow)\s+for\b", re.I),
      r"add an event \1 for"),
+    # "work monday 8 to 4", "meeting tomorrow 9-5": a range every reader knows by
+    # its "from". Without it the 4 became the start and the day was lost
+    # (2026-12-26). Only right after a day, and only when nothing counted follows.
+    (re.compile(r"(?<!from )\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)\s+"
+                r"(\d{1,2}(?::\d\d)?)\s*(?:to|till|until|-|\u2013)\s*(\d{1,2}(?::\d\d)?)(\s*[ap]\.?m\b\.?)?"
+                r"(?=\s*(?:$|[,.;?!]|(?:at|in|with|for|and|then|on|every)\b))", re.I), r"\1 from \2 to \3\4"),
+    # A change told as news. "yoga moved to 7" looked for an event called "moved
+    # to 7", "yoga is cancelled" said nothing back, and "the meeting is at 11 not
+    # 10" booked an event called "not 10" (2026-12-26). A question keeps its words.
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:is|was|has\s+been|got)\s+cancell?ed"
+                rf"(\s+(?:on\s+)?{_A_DAY})?\s*[.!]?\s*$", re.I), r"cancel \1\2"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:(?:is|was|has\s+been|got)\s+)?moved\s+to\s+"
+                rf"(?=(?:{_A_DAY}|noon|\d))([^?]+)$", re.I), r"move \1 to \2"),
+    # ...and asking about one is not asking for it: "is yoga cancelled" deleted yoga.
+    (re.compile(r"^\s*(?:is|was|has|did|are)\s+(?!i\b|you\b|it\b|there\b)(\S+(?:\s+\S+){0,4}?)\s+"
+                r"(?:(?:been|get|still|not)\s+)*cancell?ed\s*\??\s*$", re.I), r"when is \1"),
+    (re.compile(r"^\s*(?:did|have)\s+(?:i|you|we)\s+(?:already\s+)?(?:cancel|delet|remov)[a-z]*\s+(?!it\b|that\b)"
+                r"(\S+(?:\s+\S+){0,4}?)\s*\??\s*$", re.I), r"when is \1"),
+    (re.compile(r"\bis\s+(?:now\s+)?at\s+(\d[\d:]*(?:\s?[ap]m)?),?\s+(?:and\s+)?(?:not|instead\s+of|rather\s+than)\s+(?:at\s+)?"
+                r"\d[\d:]*(?:\s?[ap]m)?\s*[.!]?\s*$", re.I), r"is now at \1"),
+    # A chore whose verb also deletes: "drop off the car on monday" looked for an
+    # event called "car" to delete (2026-12-26). "Drop milk off my list" does mean delete.
+    (re.compile(r"^\s*(?:please\s+)?(?:(drop|clear|clean)\s+(off|out)\s+(?!of\b|(?:my|the)\s+(?:calendar|schedule|diary|list|day|week)\b|everything\b)"
+                r"|(drop)\s+(?=(?:(?!to\b|from\b|and\b)\S+\s+){1,4}?off\s+(?:at|to|with|on|tomorrow|today|this|next)\b))(?=\S)", re.I),
+     lambda m: f"remind me to {(m[1] or m[3]).lower()} " + (f"{m[2].lower()} " if m[2] else "")),
+    (re.compile(r"^\s*(please\s+)?call\s+off\s+(?=\S)", re.I), r"\1cancel "),
+    (re.compile(rf"^\s*(?:i'?m|i\s+am|we'?re|we\s+are)\s+(seeing|visiting)\s+(?=\S.*\b{_A_DAY}\b)", re.I), r"add \1 "),
+    (re.compile(rf"^\s*(?:i'?m|i\s+am|we'?re|we\s+are)\s+meeting\s+(?:with\s+)?(?!to\b|at\b)(?=\S.*\b{_A_DAY}\b)", re.I), "add meeting with "),
+    (re.compile(r"^\s*how\s+busy\s+(?:am\s+i|are\s+we|is|does)\s+(?=(?:on\s+)?(?:the\s+)?(?:this|next|to|mon|tue|wed|thu|fri|sat|sun)[a-z]*)", re.I), "what do i have "),
+    (re.compile(r"^\s*how\s+long\s+(?:is\s+it\s+)?(?:un)?till?\s+(?=\S)", re.I), "how many days until "),
+    # One thing with commas in it: "lunch on sunday, 1pm, with Dana, at Cafe Noir" was
+    # booked twice, the second called "with Dana" (2026-12-26).
+    (re.compile(rf"(?<=\S),\s+(?=(?:with\s+(?!the\s+following\b)|at\s+(?!\d|noon\b|mid|night\b|least\b|the\s+(?:end|same|moment|latest)\b|{_AN_HOUR}\b))[^,.;?!]+(?:$|[,.;?!]))", re.I), " "),
+    (re.compile(rf"\b({_A_DAY}),\s+(?=\d{{1,2}}(?::\d\d)?\s*[ap]\.?m\b\.?\s*(?:,\s+)?(?:with|at)\b)", re.I), r"\1 at "),
+    # "a meeting at 10, another one at 12": another what
+    (re.compile(r"\b(an?)\s+((?!lot\b|few\b|bit\b)[a-z]+(?:\s+[a-z]+)?)(\s+(?:at|from)\s+[^,.;?!]{1,24}?)(\s*,?\s+(?:and\s+)?(?:then\s+)?)another(?:\s+one)?(?=\s+(?:at|from|on)\s)", re.I), r"\1 \2\3\4\1 \2"),
+    (re.compile(r"\b(and|then)\s+drop\s+(them|it|him|her)\s+(?:off\s+)?at\s+(?!\d)(?=\S)", re.I), r"\1 take \2 to "),
+    # "piano is going to be at 5 instead of 4 on sunday" renamed the lunch: a change told
+    # as news again, with the day after it (2026-12-26).
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)(\s+on\s+\S+day)?\s+(?:is|are|will\s+be)\s+(?:now\s+|going\s+to\s+be\s+|now\s+going\s+to\s+be\s+)?(?:at\s+)?"
+                rf"(\d[\d:]*(?:\s?[ap]m)?),?\s+(?:instead\s+of|rather\s+than|not)\s+(?:at\s+)?\d[\d:]*(?:\s?[ap]m)?(\s+(?:on\s+)?{_A_DAY})\s*[.!]?\s*$", re.I),
+     lambda m: f"move {m[1]}{m[2] or m[4]} to {m[3]}"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are|will\s+be|is\s+going\s+to\s+be)\s+(at\s+\d[\d:]*(?:\s?[ap]m)?\s+(?:on\s+)?{_A_DAY})\s*[.!]?\s*$", re.I), r"add \1 \2"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+(?:now|going\s+to\s+be)\s+((?:an?|one|two|three|half|\d+)\s+(?:an?\s+)?(?:hours?|minutes?|mins?)(?:\s+and\s+a\s+half)?)\s+long\s*[.!]?\s*$", re.I), r"make \1 \2 long"),
+    # "submit the report by thursday at 5pm" was booked today at 5 (2026-12-26). Midnight is the end of that day.
+    (re.compile(rf"\b(by|before)\s+(?:midnight\s+(?:on\s+)?({_A_DAY})|({_A_DAY})\s+at\s+midnight)(?=\s*[.!]*$)", re.I), lambda m: f"{m[1]} {m[2] or m[3]}"),
+    (re.compile(r"\bby\s+midnight(?=\s*[.!]*$)", re.I), "by tonight"),
+    (re.compile(rf"\bby\s+({_A_DAY})\s+at\s+(\d[\d:]*(?:\s?[ap]\.?m\b\.?)?|noon)(?=\s*[.!]*$)", re.I), r"by \2 \1"),
+    # one way to ask for a reminder: "set a reminder to call mom at 5" waited for the model
+    (re.compile(r"^\s*(?:(?:can|could)\s+you\s+|please\s+)?(?:set|add|create|make|put)\s+(?:me\s+)?(?:up\s+)?an?\s+reminder\s+(?:(?P<to>(?:for\s+me\s+)?to)|for|about)\s+(?P<what>(?!(?:me|my|it|this|that|next|every|each|an?|the\s+(?:\d+\w*|first|second|third|\w+(?:enth|ieth)|fourth|fifth|sixth|eighth|ninth|twelfth)|\d\S*|half|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+                r"|today|tonight|tomorrow|noon|midnight|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b)\S.*)$", re.I),
+     lambda m: f"remind me {'to' if m['to'] else 'about'} {m['what']}"),
+    # how long, said before the day: "block 2 hours on tuesday morning for the essay" took the whole morning
+    (re.compile(rf"^(\s*(?:please\s+)?block(?:\s+(?:off|out))?\s+)({_AMOUNT})\s+((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)\s+(for\s+\S.*?)[\s.!]*$", re.I), r"\1\2 \4 \3"),
+    (re.compile(rf"^\s*(?:please\s+)?(?:(?:add|book|schedule|put\s+in|plan)\s+)?({_AMOUNT})\s+of\s+(?!the\b)([a-z][\w' -]*?)\s+((?:on\s+)?{_A_DAY}\b[^,;]*)$", re.I), r"add \2 for \1 \3"),
+    # "free up tuesday morning" booked "free up"
+    (re.compile(rf"^\s*(?:please\s+)?(?:free\s+up|clear)\s+(?:my\s+)?((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)[\s.!]*$", re.I), r"clear my calendar \1"),
+    # "dinner on tuesday around 7" was at 7, and called "dinner around 7" (2026-12-26)
+    (re.compile(rf"(?<!\w)(?<!^remind me )(?:at\s+)?(?:(?:a)?round|roughly|approximately|about)\s+(?P<at>\d{{1,2}}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?|noon|midnight)(?=\s*(?:$|[,.;!]|(?:on\s+)?{_A_DAY}\b|(?:in|with|for)\s))", re.I),
+     lambda m: f"at {m['at']}" if re.match(r"\s*(?:what\s+(?:do\s+i\s+have|am\s+i\s+doing)|what(?:'s|\s+is)\s+on|do\s+i\s+have|am\s+i\s+(?:free|busy))\b", m.string, re.I) or not re.match(r"\s*(?:what|when|who|where|which|how|am|is|are|do|does|did|will)\b", m.string, re.I) else m[0]),
+    # "can you put something in for tuesday evening, dinner with noa": the something is what comes after
+    (re.compile(rf"^\s*(?:(?:can|could)\s+you\s+|please\s+)?(?:put|add|book)\s+(?:something|an?\s+(?:event|appointment))\s+(?:in\s+)?(?:for|on)\s+(?P<when>(?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?(?:\s+at\s+[\w:]+(?:\s?[ap]m)?)?)\s*[,:]\s*(?P<what>[^\d,:][^,:]*?)(?:\s*,\s*(?P<at>at\s+[^,]+))?[\s.!?]*$", re.I),
+     lambda m: f"add {m['what']} on {re.sub('^on ', '', m['when'], flags=re.I)}{' ' + m['at'] if m['at'] else ''}".replace("on tomorrow", "tomorrow").replace("on today", "today").replace("on tonight", "tonight")),
+    # "i won't make it to lunch on sunday, can you move it to monday" booked "i won't make it to lunch"
+    (re.compile(r"^\s*(?:sorry[\s,]+)?i\s+(?:won['\u2019]?t|will\s+not|can(?:['\u2019]?t|not)|am\s+not\s+going\s+to|['\u2019]m\s+not\s+going\s+to)\s+(?:be\s+able\s+to\s+)?make\s+(?:it\s+to\s+)?(?P<what>[^,;.?!]+?)(?:\s*[,;.]\s*|\s+)(?:so\s+|and\s+)?(?:(?:can|could)\s+you\s+|please\s+)*(?P<verb>move|push|reschedule|postpone)\s+(?:it|that)\s+(?P<to>\S.*?)[\s.!?]*$", re.I),
+     r"\g<verb> \g<what> \g<to>"),
+    (re.compile(r"^(\s*(?:sorry[\s,]+)?i\s+)(?:won['\u2019]?t|will\s+not)\s+(?:be\s+able\s+to\s+)?make\s+(?:it\s+to\s+)(?=\S)", re.I), r"\1can't make "),
+    # "add three things to my list: milk, bread and eggs" was one to-do of that name
+    (re.compile(r"^\s*(add|put)\s+(?:(?:some|a\s+few|these|the\s+following|two|three|four|five|six|\d)\s+)?(?:things|items|tasks|to-?\s?dos)\s+(to|on|in)\s+((?:my|the)\s+(?:[\w-]+\s+){0,2}list)\s*[:,]\s*(\S.*?)[\s.]*$", re.I), r"\1 \4 \2 \3"),
+    # "how does my week look" was answered with today's to-dos (2026-12-26)
+    (re.compile(r"^\s*(?:(?:so|and|ok(?:ay)?)[\s,]+)?(?:how(?:'s|\s+is|\s+does|\s+do)|what\s+does)\s+(?:my\s+|the\s+)?(?P<d>week|month|weekend|(?:next|this)\s+(?:week|month|weekend)|(?:sun|mon|tues|wednes|thurs|fri|satur)day|tomorrow)\s+(?:look(?:ing)?|shaping\s+up)(?:\s+like)?[\s?.!]*$", re.I),
+     lambda m: "what do I have " + (f"this {m['d']}" if m["d"].lower() in ("week", "month", "weekend") else f"on {m['d']}" if m["d"].lower().endswith("day") else m["d"])),
+    # "every morning for the next month" began next month, with no end (2026-12-26)
+    (re.compile(r"\b((?:every|each|daily)\b[^,.;?!]*?\bfor\s+)the\s+next\s+(week|month|year)\b", re.I), r"\1a \2"),
+    (re.compile(r"\b((?:every|each)\b[^,.;?!]*?\b(?:starting|beginning|from))\s+(?:in\s+|on\s+)?(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s+(?:the\s+)?\d)", re.I), r"\1 \2 1st"),
+    # News of somebody coming, or of something due, is asking to have it down.
+    (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are)\s+(coming|visiting|arriving)\s+(?:over\s+|round\s+)?(?=.*\b{_A_DAY}\b)", re.I), r"add \1 \2 "),
+    (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+due\s+((?:on\s+|by\s+)?(?:{_A_DAY}|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+[a-z]+)?|[a-z]{{3,9}}\s+\d{{1,2}}(?:st|nd|rd|th)?))\s*[.!]?\s*$", re.I), r"add \1 to my to-do list due \2"),
+    # Asking not to forget is asking to be reminded: the asking stayed in the
+    # name, "don't let me forget to pay the rent" (2026-12-26).
+    (re.compile(r"^\s*(?:please\s+)?(?:(?:don['\u2019]?t|do\s+not)\s+(?:let\s+me\s+)?forget|(?:i|we)\s+(?:must\s*n['\u2019]?t|must\s+not|can['\u2019]?t|cannot|shouldn['\u2019]?t|better\s+not)\s+forget)\s+to\s+(?=\S)", re.I), "remind me to "),
+    (re.compile(r"^\s*(?:please\s+)?make\s+sure\s+(?:that\s+)?(?:i|we)\s+(?!am\b|have\b|don|do\s+not\b|never\b|can\b|was\b|will\b|get\s+to\b)(?=[a-z]+\s+\S)", re.I), "remind me to "),
+    (re.compile(r"^\s*(?:please\s+)?(?:don['\u2019]?t|do\s+not)\s+(?:let\s+me\s+)?forget\s+(?:about\s+)?(?=\S)", re.I), "remind me about "),
     # Two ways of saying "through". The "and" was read as a second ask, and
     # "yoga every sunday up to and including february 1" booked a series called
     # "including" that STARTED on february 1 (2026-12-24).
@@ -149,6 +256,41 @@ _ORDINALS = {"first": "1st", "second": "2nd", "third": "3rd", "fourth": "4th", "
 _BEFORE_A_DAY = frozenset("on next this every by until till from last coming before after in of".split())
 
 
+_PAST = {"bought": "buy", "took": "take", "sent": "send", "paid": "pay", "wrote": "write", "fed": "feed", "swept": "sweep",
+         "did": "do", "brought": "bring", "found": "find", "washed": "wash", "tidied": "tidy", "emptied": "empty", "mailed": "mail"}
+#: telling a fact about a day, or planning, is not ticking something off
+_NOT_A_TICK = frozenset("book schedule go meet start make get cancel move add ask tell remind take-off visit".split())
+_I_DID = re.compile(r"^\s*(?:i|we)(?:\s*['\u2019]ve|\s+have)?\s+(?:(?:just|already|finally)\s+)?(?P<did>[a-z]+)\s+(?P<what>[^,.;?!]+?)\s*(?:already|today|now)?[\s.!]*$", re.I)
+_IS_DONE = re.compile(rf"^\s*(?!{_ASKS})(?!(?:that|this|there|everything|all|when|once|dinner|lunch)\b)(?P<what>\S+(?:\s+\S+){{0,6}}?)\s+(?:is|are)\s+(?:already\s+|all\s+|now\s+)?(?:done|finished|completed?)[\s.!]*$", re.I)
+
+
+#: "block off friday afternoon": hours held for nothing in particular
+_BLOCKED = re.compile(r"^\s*(?:please\s+)?(?:block|keep)\s+(?:(?:off|out)\s+)?(?:all\s+(?:of\s+)?)?(?P<day>(?:(?:this|next)\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day|today|tomorrow)"
+                      r"(?:\s+(?P<part>morning|afternoon|evening))?(?:\s+(?:off|out|free|clear|for\s+me))?[\s.!]*$", re.I)
+
+
+def _told_done(text: str) -> str:
+    """"I watered the plants", "the report is done": the to-do of that name is ticked.
+    Each added one called that (2026-12-26)."""
+    both = re.split(r"\s+and\s+(?:(?:i|we)\s+)?", text.strip())
+    if len(both) == 2 and re.match(r"(?:i|we)\b", both[0], re.I):       # "I bought the milk and watered the plants"
+        done = [_told_done(both[0]), _told_done(f"I {both[1]}")]
+        if done[0] != both[0] and done[1] != f"I {both[1]}":
+            return " and ".join(done)
+    if m := _IS_DONE.match(text):
+        return "mark " + re.sub(r"^(?:the|my)\s+", "", m["what"], flags=re.I) + " as done"
+    if not (m := _I_DID.match(text)) or re.search(r"\b(?:and|but|because|so|to|yesterday|[a-z]+day|tomorrow|tonight|next|at\s+\d)\b", m["what"], re.I):
+        return text
+    from assistant.intent.list_split import ACTION_VERBS
+    did, first = m["did"].lower(), m["what"].split()[0].lower()
+    if did in ("finished", "completed") or (did == "did" and first in ACTION_VERBS | {"do", "walk", "wash", "chase", "top", "back"}):
+        return f"mark {re.sub(r'^(?:the|my) ', '', m['what'])} as done"
+    stem = did[:-2] if did.endswith("ed") else ""
+    verb = _PAST.get(did) or next((v for v in (stem, did[:-1], stem[:-1] if stem[-1:] == stem[-2:-1] else "", stem[:-1] + "y" if stem[-1:] == "i" else "")
+                                   if stem and v in ACTION_VERBS), None)
+    return f"mark {verb} {m['what']} as done" if verb and verb not in _NOT_A_TICK else text
+
+
 def _one_letter_out(word: str, right: str) -> bool:
     """One letter missing, added, changed, or swapped with its neighbour."""
     if abs(len(word) - len(right)) > 1 or word[0] != right[0]:
@@ -156,6 +298,69 @@ def _one_letter_out(word: str, right: str) -> bool:
     i = next((k for k, (a, b) in enumerate(zip(word, right)) if a != b), min(len(word), len(right)))
     a, b = word[i:], right[i:]
     return a[1:] == b or a == b[1:] or a[1:] == b[1:] or (a[:2] == b[:2][::-1] and a[2:] == b[2:])
+
+
+_SHORT_DAYS = {d[:n]: d for d in ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday") for n in (3, 4, 5)
+               if d[:n] not in ("wedn", "wedne", "satu", "satur", "frid", "mond", "sund", "tuesd")}
+_DAY_NAME = "|".join(sorted({*_SHORT_DAYS, *_SHORT_DAYS.values()}, key=len, reverse=True))
+#: two or more in a row: a single "sun" or "sat" is a word of its own
+_DAYS_IN_A_ROW = re.compile(rf"\b(?:{_DAY_NAME})(?:(?:\s*[,/&]\s*|\s+)(?:and\s+)?(?:{_DAY_NAME}))+\b(?!\s*,?\s*or\b)", re.I)
+
+
+_HOURS = re.compile(r"(?<![\d:/$€£₪.-])\b(?P<a>\d{1,2})(?P<am>:\d\d)?\s*(?P<ax>[ap]\.?m\b\.?)?\s*(?P<to>to|until|till|-|–)\s*"
+                    r"(?P<b>\d{1,2})(?P<bm>:\d\d)?\s*(?P<bx>[ap]\.?m\b\.?)?(?![\d:/%-])", re.I)
+_BEFORE_HOURS = re.compile(r"\b(?:from|between|to|until|till|by|after|before|or|and|page|pages|chapter|chapters)\s+$", re.I)
+_MOVES = re.compile(r"\b(?:move|change|reschedule|push|shift|switch|bump|update|extend|shorten)\b", re.I)
+
+
+def _say_from(text: str) -> str:
+    """"meeting 9 to 10:30 on tuesday" is "from 9 to 10:30": without the word, the
+    second hour was read as the start (10:30 to 22:30, 2026-12-26). One pair of hours
+    in a command that moves nothing: "move my 3pm to 5pm" says where to, and
+    "10 to 5pm" is ten minutes before five."""
+    if _MOVES.search(text) or len(found := list(_HOURS.finditer(text))) != 1:
+        return text
+    m = found[0]
+    a, b = int(m["a"]), int(m["b"])
+    if not (m["am"] or m["bm"] or m["ax"] or m["bx"]) or not (0 < a < 24 and 0 < b < 24) or _BEFORE_HOURS.search(text[:m.start()]):
+        return text
+    if a in (5, 10, 20) and not (m["am"] or m["ax"] or m["bm"]) and b < a:
+        return text
+    head = re.sub(r"\b(?:at|for)\s+$", "", text[:m.start()], flags=re.I)
+    return f"{head}from {text[m.start():m.start('to')].strip()} to {text[m.start('b'):]}"
+
+
+def _spell_days_out(text: str) -> str:
+    """"gym mon wed fri" and "monday wednesday and friday": the list every reader knows."""
+    def fix(m) -> str:
+        said = re.findall(_DAY_NAME, m[0], re.I)
+        if len(said) == 2 and not {d.lower() for d in said} & set(_SHORT_DAYS):     # "taco tuesday thursday at 7"
+            return m[0]
+        days = [_SHORT_DAYS.get(d.lower(), d) for d in said]
+        return ", ".join(days[:-1]) + " and " + days[-1]
+    return _DAYS_IN_A_ROW.sub(fix, text)
+
+
+_WEEK = ("sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday")
+_BUT_DAYS = re.compile(r"\s*,?\s*\b(?:except|but\s+not|apart\s+from|other\s+than|excluding|besides)\s+(?:for\s+)?(?:on\s+)?(?P<days>(?:(?:on\s+)?"
+                       r"(?:sun|mon|tues|wednes|thurs|fri|satur)days?(?:\s*,?\s*(?:and|or)\s+|\s*,\s*)?)+)", re.I)
+
+
+def _days_but(text: str) -> str:
+    """"yoga every day except friday" is weekly on the other six: it was a daily
+    series called "yoga except", friday included (2026-12-26)."""
+    m, every = _BUT_DAYS.search(text), re.search(r"\b(?:every\s*day|each\s+day|daily)\b", text, re.I)
+    if not (m and every):
+        return text
+    from assistant.observance import is_enabled
+    # "every day" skips shabbat where that is kept; named, saturday would not be skipped
+    kept = [d for d in _WEEK if d not in m["days"].lower() and not (d == "saturday" and is_enabled())]
+    if len(kept) < 2:
+        return text
+    named = "every " + ", ".join(kept[:-1]) + " and " + kept[-1]
+    rest = text[m.end():]
+    out = text[:m.start()] + (" " if rest[:1].isalnum() else "") + rest
+    return re.sub(r"\b(?:every\s*day|each\s+day|daily)\b", named, out, count=1, flags=re.I)
 
 
 def repair_day_words(text: str) -> str:
@@ -177,6 +382,104 @@ def repair_day_words(text: str) -> str:
     return re.sub(r"[A-Za-z]+(?!['\u2019\w])", fix, text)
 
 
+_ONE_DAY = r"(?P<{0}>(?:(?:next|this)\s+)?(?:today|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day))"
+#: "a week from monday", "a fortnight today", "monday week". "Twice a week on friday" is a repeat
+_WEEKS_ON = re.compile(
+    r"(?P<on>\b(?:on|for|to|by|until|before|from|of|till)\s+)?(?:(?<!every )(?<!each )(?<!next )(?<!last )(?<!once )(?<!twice )(?<!times )(?<!days )(?<!day )(?<!hours )"
+    r"\b(?P<n>a|one|two|three|four)\s+(?P<unit>week|fortnight)s?\s+(?:(?:from|on|after)\s+(?!today\b)(?=\S)|(?=to(?:day|morrow)\b))"
+    + _ONE_DAY.format("a") + r"\b(?!\s+at\s+work)"
+    r"|(?<!every )(?<!each )\b" + _ONE_DAY.format("b") + r"\s+week\b(?=\s*(?:$|[,.;!?]|(?:at|from|for|with|then|and|instead|half|quarter|please|\d)\b|\d)))", re.I)
+
+
+def _weeks_on(text: str) -> str:
+    """The day itself, which every reader knows: "a week from monday" was booked
+    today, and "monday week" on the monday before it (2026-12-26)."""
+    if not _WEEKS_ON.search(text := re.sub(r"\bin\s+a\s+fortnight\b", "in two weeks", text, flags=re.I)):
+        return text
+    import datetime as dt
+
+    from assistant import clock
+    from assistant.engine.decompose_validate.resolve import resolve_date
+
+    def day(m) -> str:
+        first = resolve_date(m["a"] or m["b"], clock.today())
+        weeks = {"a": 1, "one": 1, "two": 2, "three": 3, "four": 4}[(m["n"] or "a").lower()] * (2 if (m["unit"] or "").lower() == "fortnight" else 1)
+        if not first:
+            return m[0]
+        on = dt.date.fromisoformat(first) + dt.timedelta(weeks=weeks)
+        return f"{m['on'] or 'on '}{on:%B} {on.day}"
+    return _WEEKS_ON.sub(day, text)
+
+
+_TWO_CHANGES = re.compile(r"^\s*(?:please\s+)?(?P<verb>move|reschedule|push|shift|bump|rename|change|make)\s+(?P<what>(?:the\s+|my\s+)?(?!(?:it|this|that|them)\b)\S+(?:\s+\S+){0,3}?)"
+                          r"(?=\s+(?:to|by|from|on|at)\b)(?P<rest>[^,;?]*?),?\s+and\s+(?P<next>(?:move|push|shift|rename|make|change|set|extend|shorten|reschedule)\s+)it\b", re.I)
+
+
+def _the_same_one(text: str) -> str:
+    """"Rename piano to violin and move it to 5": it is the piano. It was the event
+    of the command before, which moved too (2026-12-26). The new name comes last, so
+    both are found by the name it has."""
+    if not (m := _TWO_CHANGES.match(text)):
+        return text
+    second = m["next"] + m["what"] + text[m.end():]
+    if m["verb"].lower() != "rename":
+        return text[:m.start("next")] + second
+    return f"{second.rstrip(' .!')} and rename {m['what']}{m['rest']}"
+
+
+_WHEN_ON = r"(?:to|on)\s+(?:(?:next|this|the)\s+)?[\w:.]+(?:\s+[\w:.]+){0,3}?"
+_ONE_VERB = re.compile(rf"^\s*(?:please\s+)?(?P<verb>move|push|shift|reschedule|rename|cancel|delete|remove)\s+(?P<a>(?:(?!\b(?:to|on|and)\b)[^,;?])+?\s+{_WHEN_ON}),?\s+and\s+(?P<b>(?!(?:then|also|move|push|shift|re\w+|cancel|delete|add|book|make|change|set|put|mark|it|that|call|buy|get|i|also)\b)(?:(?!\b(?:to|on|and)\b)[^,;?])+?\s+(?P<how>to|on)\s+\S[^,;?]*?)[\s.!]*$", re.I)
+
+
+def _verb_again(text: str) -> str:
+    """"Move physio to wednesday and yoga to thursday": the verb is said once. The
+    second was read as something to add (2026-12-26)."""
+    if not (m := _ONE_VERB.match(text)) or not re.search(rf"\s{m['how']}\s", m["a"], re.I):
+        return text
+    return f"{m['verb']} {m['a']} and {m['verb']} {m['b']}"
+
+
+#: "delete yesterday's dentist", "move tomorrow's gym to 5": the day is when, not the name
+_DAYS_OWN = re.compile(r"(?:(?<=\band\s)|(?<=\bthen\s)|^)(?P<ask>\s*(?:please\s+|(?:can|could)\s+you\s+)?(?:delete|cancel|remove|drop|scrap|skip|move|push|shift|reschedule|postpone|bump|change|make|extend|shorten|rename"
+                       r"|(?:when|what\s+time|where)(?:\s+is|'s)))\s+(?:my\s+)?(?P<day>(?:(?:this|next)\s+)?(?:today|tomorrow|yesterday|tonight|(?:sun|mon|tues|wednes|thurs|fri|satur)day))['\u2019]s\s+"
+                       r"(?P<what>\S.*?)(?=\s+(?:to|by|from|until|till|at|for|and|an?|one|two|three|half|\d\S*|longer|shorter|earlier|later|forward|back)\b|\s*[,.;?!]|\s*$)", re.I)
+
+
+def _whose_day(text: str) -> str:
+    def put(m):
+        day = m["day"]
+        return f"{m['ask']} the {m['what']} {'on ' if re.search('(?:sun|mon|tues|wednes|thurs|fri|satur)day$', day, re.I) else ''}{day}"
+    return _DAYS_OWN.sub(put, text)
+
+
+_BACK_THEN = re.compile(r"^(\s*(?:what|who|where|when|how|did)\b.*?\b(?:did|was|were)\b.*?\s)(?:on|last|this\s+past)\s+((?:sun|mon|tues|wednes|thurs|fri|satur)day)\s*(\?*)\s*$", re.I)
+
+
+def _back_then(text: str) -> str:
+    """"What did I do on thursday" is the thursday behind, not the one ahead; "last monday"
+    on a friday is four days ago, not eleven (2026-12-26)."""
+    if not (m := _BACK_THEN.match(text)):
+        return text
+    import datetime as dt
+
+    from assistant import clock
+    names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    today = clock.today()
+    day = today - dt.timedelta(days=(today.weekday() - names.index(m[2].lower())) % 7 or 7)
+    return f"{m[1]}on {day:%B} {day.day}, {day.year}{m[3]}"
+
+
+def _that_day(text: str) -> str:
+    """"Book the dentist sunday at 9 and tell me what else I have that day": sunday,
+    the one day said before it. It was read as today (2026-12-26)."""
+    m = re.search(r"\b(?:on\s+)?(?:that|the\s+same)\s+day\b", text, re.I)
+    named = re.findall(rf"\b{_A_DAY}\b", text[:m.start()], re.I) if m else []
+    if len({d.lower() for d in named}) != 1:
+        return text
+    day = named[0].lower()
+    return text[:m.start()] + ("on " if day.endswith("day") and day != "today" else "") + named[0] + text[m.end():]
+
+
 def repair_command_frames(text: str) -> str:
     """Put a misheard command frame back. Generic, deterministic, no vocabulary."""
     out = text or ""
@@ -186,7 +489,15 @@ def repair_command_frames(text: str) -> str:
     # "the FIRST of every month" as the number every date reader knows
     out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
-    return repair_day_words(out)
+    out = re.sub(r"^\s*from\s+now\s+on,?\s+(\S.*?)\s+(?:is|starts|will\s+be)\s+at\s+(\S+(?:\s*[ap]\.?m\.?)?)[.!]?\s*$",
+                 r"move \1 to \2 from now on", out, flags=re.I)
+    if m := _BLOCKED.match(out):
+        hours = {"morning": "from 9am to 12pm", "afternoon": "from 12pm to 6pm", "evening": "from 6pm to 10pm", "": "all day"}[(m["part"] or "").lower()]
+        out = f"add blocked time {m['day']} {hours}"
+    # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
+    out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
+                 lambda m: f"{m[1] or ''}put ", out, flags=re.I)
+    return _told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:
@@ -235,7 +546,8 @@ def is_ignorable(raw_text: str, extra_phrases: list[str] | None = None) -> bool:
     """
     if not (raw_text or "").strip():
         return True
-    return is_trivial_transcript(_peel_stop_keywords(raw_text, extra_phrases))
+    text = _peel_stop_keywords(raw_text, extra_phrases)
+    return is_trivial_transcript(text) and not is_follow_up(text)
 
 
 # ---------------------------------------------------------------------------
@@ -296,7 +608,7 @@ def run(state: EngineState, cfg) -> EngineState:
     # the damage is INSIDE a fixed phrase the routing depends on, not around
     # it. Runs after the stutter collapse so "remind me me to" is already one
     # "me" by the time the frame is matched.
-    text = repair_command_frames(text)
+    text = name_it(repair_command_frames(text))
 
     if not bare or is_trivial_transcript(text):
         state.ignored = True

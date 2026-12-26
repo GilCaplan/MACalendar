@@ -15,6 +15,9 @@ struct VoiceButton: View {
     /// since the backend's `refresh` field has no workout-specific value (it's
     /// a hardcoded "event"/"todo" substring match — see server.py).
     var onResponse: ((VoiceResponse) -> Void)?
+    /// True from the first word until the answer's card is gone: a screen that hides
+    /// its buttons keeps this one while it is.
+    var onBusy: ((Bool) -> Void)?
 
     // Live "thinking" trace (Settings › Voice › Show assistant thinking)
     @State private var steps: [TraceStep] = []
@@ -127,6 +130,7 @@ struct VoiceButton: View {
         // The chip floats above the mic as an overlay so the mic never moves and
         // stays level with the "+" button next to it.
         micButton.overlay(alignment: .top) {
+            Group {
             if status == .review {
                 HStack(spacing: 6) {
                     Button { redo() } label: { Label("Redo", systemImage: "arrow.counterclockwise") }
@@ -229,13 +233,16 @@ struct VoiceButton: View {
                 .offset(y: -40)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+            }
+            .modifier(InsideTheScreen())
         }
         .overlay(alignment: .top) {
-            if let h = hint { hintCard(h) }
+            Group { if let h = hint { hintCard(h) } }.modifier(InsideTheScreen())
         }
         .animation(.easeInOut(duration: 0.2), value: hint)
         .animation(.easeInOut(duration: 0.2), value: canReopen)
         .animation(.easeInOut(duration: 0.2), value: status)
+        .onChange(of: status != .idle || hint != nil) { onBusy?($0) }
         .sheet(item: $editRequest) { req in
             EditTranscriptionSheet(text: req.text, doubtful: req.doubtful) { corrected in
                 resubmitEdited(corrected, editedFrom: req.text)
@@ -266,10 +273,12 @@ struct VoiceButton: View {
     private func hintCard(_ h: ReplyHint) -> some View {
         Button { dismissHint() } label: {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "lightbulb.fill").foregroundColor(.yellow)
+                if h.code != "answer" { Image(systemName: "lightbulb.fill").foregroundColor(.yellow) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(h.headline).font(.caption.weight(.semibold))
-                    Text(h.body).font(.caption2).foregroundColor(.secondary)
+                    if !h.headline.isEmpty { Text(h.headline).font(.caption.weight(.semibold)) }
+                    Text(h.body).font(h.code == "answer" ? .caption : .caption2)
+                        .foregroundColor(h.code == "answer" ? .primary : .secondary)
+                        .lineLimit(10)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Image(systemName: "xmark").font(.caption2).foregroundColor(.secondary)
@@ -282,9 +291,12 @@ struct VoiceButton: View {
             .shadow(radius: 2)
         }
         .buttonStyle(.plain)
-        .offset(y: -104)
+        // its bottom just over the chip, whatever its height: an answer can be ten lines
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 0, alignment: .bottom)
+        .offset(y: -48)
         .transition(.opacity.combined(with: .move(edge: .bottom)))
-        .accessibilityLabel("Tip: \(h.headline). \(h.body)")
+        .accessibilityLabel(h.code == "answer" ? h.body : "Tip: \(h.headline). \(h.body)")
     }
 
     private func showHint(_ h: ReplyHint) {
@@ -463,7 +475,12 @@ struct VoiceButton: View {
                 requestPermission = { AVAudioSession.sharedInstance().requestRecordPermission($0) }
             }
             requestPermission { granted in
-                guard granted else { return }
+                guard granted else {
+                    Task { @MainActor in
+                        showHint(ReplyHint(code: "mic_unavailable", headline: MicGate.off, body: MicGate.offBody))
+                    }
+                    return
+                }
                 Task { @MainActor in
                     let eggs = EggStore.shared.settings.enabled
                     // The phone transcribes its own recordings (2026-10-10), so
@@ -934,9 +951,12 @@ struct VoiceButton: View {
         }
         // Did it read it differently? The compared creates say so directly;
         // a move, change or delete the phone made is not compared, so a Mac
-        // that did nothing at all where the phone did something is too.
+        // that did nothing at all where the phone did something is too, and one
+        // that did something where the phone said "Nothing was changed"
+        // (2026-12-26: two events it could not find were deleted).
         let differed = r.offline?.verdict == "changed"
             || (phone.changed && (r.committed ?? []).isEmpty)
+            || (!phone.changed && r.actions.contains { !$0.hasPrefix("query") && $0 != "clarify" })
         let line = "\(Hub.The) corrected it: " + r.message
         if settings.showThinking {
             steps.append(TraceStep(stage: "verify", title: differed ? "\(Hub.The) corrected it" : "\(Hub.The) agrees",
@@ -1144,6 +1164,9 @@ struct VoiceButton: View {
             while player.isSpeaking {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
+        } else if !response.message.isEmpty && hint == nil {
+            // not read out: an answer was only to be found behind "Show what it did"
+            showHint(ReplyHint(code: "answer", headline: "", body: response.message))
         }
         status = .idle
     }
@@ -1329,6 +1352,25 @@ private struct QuickFixSheet: View {
     }
 }
 
+
+/// Moves what hangs over the mic sideways until it is all on the screen: in
+/// Calendar the mic sits left of the middle, and on a small phone the recording
+/// card and "Redo" ran off the left edge.
+private struct InsideTheScreen: ViewModifier {
+    @State private var dx: CGFloat = 0
+    func body(content: Content) -> some View {
+        // measured outside the offset, so moving it does not change the measure
+        content.offset(x: dx).background(GeometryReader { geo in
+            Color.clear
+                .onAppear { fit(geo.frame(in: .global)) }
+                .onChange(of: geo.frame(in: .global)) { fit($0) }
+        })
+    }
+    private func fit(_ f: CGRect) {
+        let right = UIScreen.main.bounds.width - 8
+        dx = f.minX < 8 ? 8 - f.minX : min(0, right - f.maxX)
+    }
+}
 
 /// The box a command is typed into: the keyboard comes up at once, Return or
 /// Send sends it, and it is short enough to keep the calendar in view.

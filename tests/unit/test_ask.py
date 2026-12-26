@@ -897,29 +897,65 @@ def test_thanks_is_not_looked_up(st, db):
 
 
 @pytest.mark.parametrize("who", personas.PERSONAS)
-def test_a_character_changes_how_it_talks_and_not_the_facts(who):
+def test_every_voice_is_in_the_prompt_that_writes_with_it(who):
     said = chat.system_prompt({**ask_settings.DEFAULTS, "persona": who}, dt.datetime(2031, 3, 3, 9))
     assert personas.PERSONAS[who][1] in said and "Never claim to be a real person." in said
-    assert ("exactly as it is in the data" in said) == (who in personas.CHARACTERS)
+    assert ("playing a character" in said) == (who in personas.CHARACTERS)
 
 
 def test_the_chosen_voice_is_said_again_beside_the_question_and_never_kept(st, db):
     """Gil, 2026-12-23: "the tone doesn't seem to apply in the chat". Said only
     in the system prompt, ahead of the data, the voice showed in 25 of 100
     answers (a probe, qwen3:14b); said again beside the question, in 91."""
-    call, sent = _model({"content": "Dentist, Fri. Thx, legend."})
-    st.set_settings(ask_settings.checked_settings({"persona": "brad"}))
+    call, sent = _model({"content": "Dentist on Friday."})
+    st.set_settings(ask_settings.checked_settings({"persona": "coach"}))
     cid, _a = _ask(st, db, "what's on friday?", call)
     last = sent[0]["messages"][-1]
     assert last["role"] == "user" and last["content"].startswith("what's on friday?")
-    assert personas.PERSONAS["brad"][1] in last["content"] and "their own letters and case" in last["content"]
+    assert personas.PERSONAS["coach"][1] in last["content"] and "their own letters and case" in last["content"]
     call2, sent2 = _model({"content": "Free."})
     _ask(st, db, "and saturday?", call2, cid=cid)
     earlier = [m["content"] for m in sent2[0]["messages"][1:-1] if m["role"] == "user"]
     assert earlier == ["what's on friday?"]                      # the note is not kept in the chat
-    call3, sent3 = _model({"content": "Two."})
-    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call3, background=False)
-    assert personas.PERSONAS["brad"][1] in sent3[0]["messages"][-1]["content"]
+
+
+def test_a_character_answers_plainly_and_adds_its_line_after(st, db):
+    """Told to answer as Chad, the model lost facts in 25 of 215 answers
+    instead of 10 and made workouts up with the tab off (2026-12-25)."""
+    chad = personas.PERSONAS["chad"][1]
+    st.set_settings(ask_settings.checked_settings({"persona": "chad"}))
+    call, sent = _model({"content": "Dentist on Friday."}, {"content": "Love that hustle, king! See you at 10:00, bro."})
+    cid, a = _ask(st, db, "what's on friday?", call)
+    assert not any(chad in m["content"] for m in sent[0]["messages"]) and chad in sent[1]["messages"][0]["content"]
+    assert a["text"].endswith("Friday.\n\nLove that hustle, king!")          # the hour it made up went
+    call, sent = _model({"content": "Two."}, {"content": "Gains, bro!"})
+    chat.start(st, db, cid, "how many?", Cfg, picked=PICK, call=call, background=False)
+    assert not any(chad in m["content"] for m in sent[0]["messages"]) and st.turns(cid)[-1]["text"] == "Two.\n\nGains, bro!"
+    call, sent = _model({"content": "Any time, king!"})                       # nothing of theirs in it: one voice
+    _ask(st, db, "thanks", call)
+    assert len(sent) == 1 and chad in sent[0]["messages"][-1]["content"]
+
+
+def test_a_lookup_written_as_the_last_answer_is_run_and_never_shown(st, db):
+    """"when did I last train?" walked back a day at a time, and the fourth
+    look-up came out as the answer: {"name": "workouts", ...} (2026-12-25)."""
+    call_ = '{"name": "events", "arguments": {"from": "2031-03-04", "to": "2031-03-04"}}'
+    call, sent = _model(*[{"content": call_}] * 4, {"content": "On Friday."})
+    _cid, a = _ask(st, db, "when did I last swim?", call)
+    assert a["text"].startswith("On Friday.") and len(sent) == 5
+    call, sent = _model(*[{"content": call_}] * 5)
+    _cid, a = _ask(st, db, "when did I last swim?", call)
+    assert "{" not in a["text"] and a["text"] and len(sent) == 5
+
+
+def test_a_line_in_character_holds_no_fact():
+    from assistant.features.ask.personas import aside
+    names = ["Dentist", "Gym"]
+    assert aside("Bro, pure gains!", names) == "Bro, pure gains!"
+    for said in ("The dentist is a win!", "Three sets, king!", "Crush Friday!", "Up at 7!", "SHOW nothing", "", " ".join(["go"] * 40)):
+        assert aside(said, names) == ""
+    assert aside("Two down, king! Three to go!", names, "You finished two to-dos.") == "Two down, king!"
+    assert aside("Gymnastics of the soul, darling. Tomorrow you rest.", names) == "Gymnastics of the soul, darling."
 
 
 def test_a_plain_voice_adds_nothing_and_their_own_words_are_said_too():
@@ -1188,6 +1224,9 @@ def test_every_tab_gives_the_model_each_field_with_a_value_and_none_empty(db):
                                  "tags": [], "words": ""})["text"]
         assert "notes: sport clothes" in text and "earned 50.00 ILS" in text and "Squat: 8 reps at 60 kg" in text
         assert "partners Noa" in text and "None" not in text
+        # an exercise by its name, and what was earned: "no information about your squats" (2026-12-26)
+        assert "Squat: 8 reps at 60 kg" in "\n".join(tools.asked_also(db, ALL, "how did my squats go this week?", TODAY, []))
+        assert "earned 50.00 ILS" in "\n".join(tools.asked_also(db, ALL, "how much did I earn this week?", TODAY, []))
     finally:
         for x in (tid, bare):
             db.delete_todo(x)
@@ -1662,6 +1701,29 @@ def test_before_and_after_an_hour_are_worked_out_here(db):
         db.delete_event(made)
 
 
+def test_the_tracked_total_is_told_in_hours():
+    assert (tools._tracked(420), tools._tracked(90), tools._tracked(1)) == ("7 hours", "1 hour and 30 minutes", "1 minute")
+
+
+@pytest.mark.parametrize("q, on", [
+    ("\u05de\u05d4 \u05d9\u05e9 \u05dc\u05d9 \u05d1\u05d9\u05d5\u05dd \u05e9\u05e0\u05d9?", True), ("What do I have on Monday?", True), ("what's on tomorrow", True),
+    ("what do I have to do on Monday?", False), ("what tasks do I have on Monday?", False), ("\u05de\u05d4 \u05d4\u05de\u05e9\u05d9\u05de\u05d5\u05ea \u05e9\u05dc\u05d9?", False)])
+def test_what_is_on_a_day_is_about_its_events(q, on):
+    assert question.whats_on(q) is on
+
+
+def test_moved_to_the_day_before_it_is_checked_against_that_day(db):
+    """"Would it clash" read only the event named, and said no with an exam at that hour."""
+    made = [db.create_event_from_dict({"title": t, "date": d, "start_time": a, "end_time": b}) for t, d, a, b in (
+        ("Zorb service", "2031-04-10", "08:30", "09:30"), ("Quince exam", "2031-04-09", "10:00", "13:00"))]
+    try:
+        said = tools.at_the_time(db, "If I moved the zorb service to 10:00 the day before, would it clash with anything?", TODAY)
+        assert said and "would overlap" in said[0] and "Quince exam 10:00-13:00" in said[0]
+    finally:
+        for i in made:
+            db.delete_event(i)
+
+
 @pytest.mark.parametrize("q, tab, said", [
     ("what time is candle lighting on friday?", "calendar", "Shabbat starts"), ("which to-dos did I finish lately?", "tasks", "To-dos finished"),
     ("how often did I train in the past 14 days?", "workout", "Workouts done, Mon 17 Feb to Mon 3 Mar"),
@@ -1671,3 +1733,51 @@ def test_what_a_question_is_about_is_said_beside_it_or_said_to_be_off(db, q, tab
     off = tools.asked_also(db, {**ALL, tab: False}, q, TODAY, [])
     assert len(off) == 1 and "switched off in MAChatbot's settings" in off[0]
     assert tools.asked_also(db, ALL, "what's on tomorrow?", TODAY, []) == []
+
+
+@pytest.mark.parametrize("q, name", [("when is Purim this year?", "Purim"), ("when does passover start?", "Pesach"), ("when's Yom Kippur?", "Yom Kippur"), ("when is Hanukkah?", "Chanuka")])
+def test_a_holiday_by_its_name_is_found_however_far_off(db, q, name):
+    from assistant import hebrew_calendar
+    d = next(h for h in hebrew_calendar.enumerate_holidays(TODAY, TODAY.replace(year=TODAY.year + 1)) if h.name_en == name)
+    said = [x for x in tools.asked_also(db, ALL, q, TODAY, []) if x.startswith("- the next ")]
+    assert len(said) == 1 and f"the next {name}:" in said[0] and d.gregorian_end.isoformat() in said[0]
+
+
+def test_a_greeting_has_no_list_under_it(db):
+    from assistant.features.ask import cards
+    asked = {"kind": "events", "from": TODAY.isoformat(), "to": TODAY.isoformat()}
+    assert cards.build(db, ALL, asked, [], TODAY, "Good morning! How are you?") is None
+    assert cards._HELLO.match("good morning, what's on today?") is None
+
+
+def test_the_week_of_a_day_is_the_whole_week():
+    import datetime as dt
+
+    from assistant.features.ask.question import days_in, going_on
+    today = dt.date(2026, 12, 26)
+    week = (dt.date(2027, 1, 10), dt.date(2027, 1, 16))
+    asked = "what is happening in the week of January 10?"           # was that one day
+    assert days_in(asked, today) == week == days_in("the week of january 13th", today)
+    assert days_in("anything in the week starting monday?", today) == (dt.date(2026, 12, 28), dt.date(2027, 1, 3))
+    assert "(2027-01-17 to 2027-01-23)" in going_on("and the week after that?", [asked], today)
+    assert "(2027-01-09)" in going_on("and the day before?", ["what's on january 10?"], today)
+    assert days_in("the week of the 13th", today) != days_in("on the 13th", today)
+
+
+def test_a_shabbat_is_told_with_both_its_ends():
+    import datetime as dt
+
+    from assistant.features.ask.tools import day_info
+    rows = [r for r in day_info(None, {"from": "2026-12-26", "to": "2027-01-01"}, dt.date(2026, 12, 26))["rows"] if "Shabbat" in r["what"]]
+    assert [(r["date"], r["what"].split()[1]) for r in rows] == [
+        ("2026-12-25", "starts"), ("2026-12-26", "ends"), ("2027-01-01", "starts"), ("2027-01-02", "ends")]
+
+
+def test_a_list_taken_out_leaves_no_line_that_points_at_it():
+    from assistant.features.ask.cards import in_a_sentence
+    card = {"kind": "events", "count": "2 events", "span": "Mon 28 Dec", "left": 0, "groups": [{"title": "Mon 28 Dec", "tags": [], "rows": [
+        {"title": "Yoga", "at": "09:00", "to": "10:00"}, {"title": "Lunch", "at": "13:00", "to": "14:00"}]}]}
+    text = "On Monday you have the following events:\n- Yoga 9\n- Lunch 13\n\nYou are free after 14:00."
+    promised = "On Monday you have the following events:\n\nYou are free after 14:00."
+    assert in_a_sentence(promised, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."
+    assert in_a_sentence(text, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."

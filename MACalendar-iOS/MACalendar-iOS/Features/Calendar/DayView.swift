@@ -121,14 +121,16 @@ struct DayView: View {
                             HStack(alignment: .top, spacing: 8) {
                                 Text(hourLabel(hour))
                                     .font(.caption2)
+                                    .dynamicTypeSize(...DynamicTypeSize.xLarge)      // past this the column shows "…"
+                                    .lineLimit(1).minimumScaleFactor(0.6)
                                     .foregroundColor(.secondary)
                                     .frame(width: 36, alignment: .trailing)
                                 Rectangle()
                                     .fill(Color(.separator))
                                     .frame(height: 0.5)
-                                    .padding(.top, 8)
                             }
-                            .frame(height: hourHeight)
+                            // the line is the hour: centred in its row it sat half an hour low
+                            .frame(height: hourHeight, alignment: .top)
                         }
                     }
 
@@ -222,21 +224,24 @@ struct DayView: View {
                 events = LocalStore.shared.eventsForDate(DateFormatter.isoDay.string(from: date))
                 load()
             }
-            .onChange(of: date) { _ in
+            // The closure belongs to the view BEFORE the change, so `date` in
+            // it is still the day being left: the arrows drew that day's events
+            // under the new day's heading. The day comes from the closure.
+            .onChange(of: date) { day in
                 // Show local cache for the new date immediately so the
                 // user never sees the previous day's events while waiting
                 // for the network (or offline fallback) to respond.
-                let d = DateFormatter.isoDay.string(from: date)
+                let d = DateFormatter.isoDay.string(from: day)
                 events = LocalStore.shared.eventsForDate(d)
                 holyWindows = settings.showShabbatTimes
                     ? LocalStore.shared.holyWindowsBetween(
-                        ISO8601DateFormatter.yyyyMMdd.string(from: date.addingTimeInterval(-86400)),
-                        ISO8601DateFormatter.yyyyMMdd.string(from: date.addingTimeInterval(86400)))
-                        .filter { $0.overlaps(day: date) }
+                        ISO8601DateFormatter.yyyyMMdd.string(from: day.addingTimeInterval(-86400)),
+                        ISO8601DateFormatter.yyyyMMdd.string(from: day.addingTimeInterval(86400)))
+                        .filter { $0.overlaps(day: day) }
                     : []
                 popped = nil
                 proxy.scrollTo("top", anchor: .top)
-                load()
+                load(day)
             }
         }
         // .sheet(item:) is safe: the sheet only opens when selected is
@@ -254,8 +259,9 @@ struct DayView: View {
         return CGFloat((comps.hour ?? 0) * 60 + (comps.minute ?? 0)) / 60 * hourHeight
     }
 
-    private func load() {
-        let targetDate = date          // capture before entering the Task
+    private func load() { load(date) }
+
+    private func load(_ targetDate: Date) {
         if settings.showHolidays {
             Task { await DayTints.shared.ensure(api: api, from: targetDate, to: targetDate) }
         }
@@ -273,15 +279,15 @@ struct DayView: View {
                 events = fresh
             }
         }
-        loadHolyWindows(for: targetDate)
+        loadHolyWindows(for: targetDate, load: mine)
         Task {
             let fresh = await api.occasionBanners(start: targetDate, end: targetDate)
-            if date == targetDate { occasions = fresh }
+            if mine == loadGeneration { occasions = fresh }
         }
         guard settings.showHolidays else { holidays = []; return }
         Task {
             let fresh = (try? await api.holidays(start: targetDate, end: targetDate, israel: settings.israelHolidays)) ?? []
-            if date == targetDate {
+            if mine == loadGeneration {
                 holidays = fresh
             }
         }
@@ -290,31 +296,17 @@ struct DayView: View {
     /// The Shabbat lines for this day. A day either side is asked for because
     /// the Mac files a window by ITS clock's days, and a phone in another time
     /// zone can see a window's edge on a neighbouring civil date.
-    private func loadHolyWindows(for targetDate: Date) {
+    private func loadHolyWindows(for targetDate: Date, load mine: Int) {
         guard settings.showShabbatTimes else { holyWindows = []; return }
         Task {
             let cal = Calendar.current
             let from = cal.date(byAdding: .day, value: -1, to: targetDate) ?? targetDate
             let to = cal.date(byAdding: .day, value: 1, to: targetDate) ?? targetDate
             let fresh = await api.holyWindows(start: from, end: to, israel: settings.israelHolidays)
-            if date == targetDate {
+            if mine == loadGeneration {
                 holyWindows = fresh.filter { $0.overlaps(day: targetDate) }
             }
         }
-    }
-
-    private func position(_ ev: CalendarEvent) -> (CGFloat, CGFloat)? {
-        guard let start = minutesFromMidnight(ev.startTime),
-              let end   = minutesFromMidnight(ev.endTime), end > start else { return nil }
-        let top    = CGFloat(start) / 60 * hourHeight
-        let height = max(CGFloat(end - start) / 60 * hourHeight, 24)
-        return (top, height)
-    }
-
-    private func minutesFromMidnight(_ t: String) -> Int? {
-        let parts = t.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2 else { return nil }
-        return parts[0] * 60 + parts[1]
     }
 
     private func hourLabel(_ h: Int) -> String {
