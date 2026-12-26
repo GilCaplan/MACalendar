@@ -1186,6 +1186,17 @@ hand-out, refusals stored forever (`tag_suggestion_state` table), server never
 pushes — clients pull only when foregrounded. Un-accepting from history
 deletes the class again.
 
+### Small slips in a command
+**What:** "dentst" and "meetng" are written right before they become a name (a
+short list of common nouns, one letter out, never a dictionary word); "train at
+8:10 arriving 9:35" is the morning's; a name nothing matches is answered with
+the closest one ("Did you mean 'Piano lesson'?") and nothing is changed; "hello"
+and "thanks" typed get a word back (spoken ones stay silent: a quiet recording
+often comes back as "Thank you."); "what is on my list" reads Today and names
+what waits on General.
+**Where:** `ingest/repair.py` (`_COMMON_NOUNS`, `small_talk`),
+`common/naming.did_you_mean`, `QueryTodoIntent.and_general`.
+
 ### Voice in / voice out — capture controls
 **What:** Push-to-talk (mic button, ⌘J, or a global hotkey — default
 ⌘⇧Space) with configurable stop phrases, silence auto-stop (2–12 s), a

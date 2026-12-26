@@ -19,7 +19,7 @@ from assistant.actions.todo.intent import (
     UpdateTodoIntent,
 )
 from assistant.actions.todo.tagging import auto_tags, resolve_tags
-from assistant.common.naming import for_another, mostly_named, says
+from assistant.common.naming import did_you_mean, for_another, mostly_named, says
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 from assistant.intent.list_split import split_items
@@ -312,7 +312,8 @@ class CompleteTodoAction(BaseAction):
         if todo is None:
             if intent.match_title.lower().strip() in _ANAPHORS:
                 return "I don't remember the last task."
-            raise TargetNotFound(f"I couldn't find a task matching '{intent.match_title}'.")
+            raise TargetNotFound(f"I couldn't find a task matching '{intent.match_title}'."
+                                 + did_you_mean(intent.match_title, [t["title"] for t in db.get_todos()]))
 
         context_memory.note_touched("todo", todo)
         context_memory.update_todo(todo["id"], todo["title"])
@@ -356,7 +357,8 @@ class DeleteTodoAction(BaseAction):
         if todo is None:
             if intent.match_title.lower().strip() in _ANAPHORS:
                 return "I don't remember the last task."
-            raise TargetNotFound(f"I couldn't find a task matching '{intent.match_title}'.")
+            raise TargetNotFound(f"I couldn't find a task matching '{intent.match_title}'."
+                                 + did_you_mean(intent.match_title, [t["title"] for t in db.get_todos()]))
 
         context_memory.note_touched("todo", todo)
         db.delete_subtasks_for_todo(todo["id"])
@@ -426,7 +428,8 @@ class UpdateTodoAction(BaseAction):
         if todo is None:
             if intent.match_title.lower().strip() in _ANAPHORS:
                 return "I don't remember the last task."
-            raise TargetNotFound(f"I couldn't find a task matching '{intent.match_title}'.")
+            raise TargetNotFound(f"I couldn't find a task matching '{intent.match_title}'."
+                                 + did_you_mean(intent.match_title, [t["title"] for t in db.get_todos()]))
 
         updates: dict = {}
         if intent.new_title:                        updates["title"] = intent.new_title
@@ -747,6 +750,9 @@ class QueryTodoAction(BaseAction):
                 parts.append(
                     f"You have {n} tasks in {label}: {', '.join(task_titles[:-1])}, and {task_titles[-1]}."
                 )
+
+        if intent.and_general and (more := db.get_todos(list_name="general")):
+            parts.append(f"{len(more)} more on General: {', '.join(t['title'] for t in more[:5])}" + (", and others." if len(more) > 5 else "."))
 
         if calendar_parts:
             if n_cal == 1:

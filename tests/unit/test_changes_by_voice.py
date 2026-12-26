@@ -757,3 +757,43 @@ def test_a_reminder_said_with_the_event_is_set_on_it():
     from assistant.intent.lead_time import split
     rest, minutes = split("add dentist on the 14th at 3 with a reminder a day before")[:2]
     assert (rest.strip(), minutes) == ("add dentist on the 14th at 3", 1440)
+
+
+@pytest.mark.parametrize("said, title, start, end", [
+    ("train to haifa on sunday at 8:10 arriving 9:35", "train to haifa", "08:10", "09:35"),                     # was 20:10
+    ("train to haifa on sunday evening at 8:10 arriving 9:35", "train to haifa", "20:10", "21:35"),
+    ("flight to rome on monday at 11:20 landing 14:05", "flight to rome", "11:20", "14:05"),
+    ("dentst appointment on sunday at 3pm", "dentist appointment", "15:00", "16:00"),
+    ("meetng with dana on sunday at 10", "meeting with dana", "10:00", "11:00")])
+def test_a_timetable_and_a_misspelt_noun(say, fresh_calendar, said, title, start, end):
+    say(said)
+    (e,) = fresh_calendar.search_events(title)
+    assert (e["start_time"], e["end_time"]) == (start, end)
+
+
+def test_a_misspelt_noun_is_only_put_right_when_it_is_no_word():
+    from assistant.engine.ingest.repair import repair_day_words
+    for words in ("lunch with Doctar", "the meetings are done", "a hearing on monday", "practise the piano", "seating plan"):
+        assert repair_day_words(words) == words
+
+
+def test_no_such_name_offers_the_closest(say, fresh_calendar):
+    assert say("cancel piamo").endswith("Did you mean 'piano'?")
+    assert "mean" not in say("delete the submarine race")
+    assert fresh_calendar.search_events("piano")
+
+
+def test_something_typed_that_asks_for_nothing_is_answered(registry_with_real_actions):
+    from assistant.api.server import create_app
+    client = create_app().test_client()
+    typed = lambda text, how="text": client.post(                                                                # noqa: E731
+        "/voice/text", json={"transcript": text, "source": "test", "input": how}).get_json()["message"]
+    assert typed("hello").startswith("Hello. I add") and typed("thanks") == "You're welcome."
+    assert typed("Thank you.", "voice") == ""                                    # what a silent recording comes back as
+
+
+def test_my_list_is_today_and_what_waits_on_general(say, fresh_calendar):
+    fresh_calendar.create_todo("water the plants", list_name="today")
+    fresh_calendar.create_todo("renew the passport", list_name="general")
+    assert "1 more on General: renew the passport." in say("what is on my list")
+    assert "General" not in say("what is on my list today")

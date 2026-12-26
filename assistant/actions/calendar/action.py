@@ -8,7 +8,7 @@ from assistant import clock as _clock  # the moment the command was SAID
 from assistant.actions import register
 from assistant.actions.base import BaseAction, BaseIntent
 from assistant.actions.calendar.intent import CalendarIntent, DeleteEventIntent, QueryScheduleIntent, UpdateEventIntent
-from assistant.common.naming import for_another, mostly_named, says
+from assistant.common.naming import did_you_mean, for_another, mostly_named, says
 from assistant.db.series import cadence_words
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
@@ -172,7 +172,8 @@ class UpdateEventAction(BaseAction):
             if intent.match_title and intent.match_title.lower() in _ANAPHORS:
                 return "I can't do that. I don't remember the last event."
             if intent.match_title:
-                raise TargetNotFound(f"I couldn't find an event matching '{intent.match_title}'.")
+                raise TargetNotFound(f"I couldn't find an event matching '{intent.match_title}'." + did_you_mean(
+                    intent.match_title, db.upcoming_event_titles(_clock.today().isoformat())))
             parts = []
             if intent.match_start_time:
                 parts.append(f"at {intent.match_start_time}")
@@ -284,7 +285,8 @@ class DeleteEventAction(BaseAction):
             if intent.match_title and intent.match_title.lower() in _ANAPHORS:
                 return "I can't do that. I don't remember the last event."
             if intent.match_title:
-                raise TargetNotFound(f"I couldn't find an event matching '{intent.match_title}'.")
+                raise TargetNotFound(f"I couldn't find an event matching '{intent.match_title}'." + did_you_mean(
+                    intent.match_title, db.upcoming_event_titles(_clock.today().isoformat())))
             parts = []
             if intent.match_start_time:
                 parts.append(f"at {intent.match_start_time}")

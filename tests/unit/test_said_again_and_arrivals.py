@@ -22,7 +22,7 @@ def test_the_last_word_counts(said, read):
 
 @pytest.mark.parametrize("said, read", [
     ("flight home january 2 at 6:40am landing 11:05", "flight home january 2 from 6:40am to 11:05"),
-    ("train to haifa on sunday at 8:10 arriving 9:35", "add train to haifa on sunday from 8:10 to 9:35"),
+    ("train to haifa on sunday at 8:10 arriving 9:35", "add train to haifa on sunday from 8:10 am to 09:35 am"),
     ("noa arrives at 5", "noa arrives at 5"),
     ("i'm away january 24 until the 28th", "add away january 24 until the 28th"),
     ("reading on sunday evening for an hour", "add reading on sunday evening for an hour"),
