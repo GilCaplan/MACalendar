@@ -263,7 +263,7 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*how\s+many\s+(tasks|to-?\s?dos)\s+(?:do\s+i\s+have|are\s+there)(?:\s+(?:left|open|in\s+total|on\s+my\s+lists?))?[\s?.!]*$", re.I), r"show me all my \1"),
     # two things to buy, the first in a container: "loaves of bread and a dozen eggs ×2" (2026-12-26)
     (re.compile(r"^(\s*(?:please\s+)?(buy|get|pick\s+up)\s+(?:an?|one|two|three|four|five|six|\d+)\s+(?:loa(?:f|ves)|bottles?|cans?|bags?|box(?:es)?|pack(?:et)?s?|cartons?|jars?|bunch(?:es)?|rolls?|tubes?|kilos?|pounds?|lit(?:er|re)s?)\s+of\s+"
-                r"(?!(?:mac|salt|fish|cookies|peanut|bread)\s+and\s+(?:cheese|vinegar|pepper|chips|cream|butter|jelly)\b)[a-z]+(?:\s+[a-z]+)?)\s+and\s+(?!(?:then|to|also|buy|get|pick|call|go|send|make|take|bring|put|clean|remind|add)\b)(\S[^,]*)$", re.I), r"\1 and \2 \3"),
+                r"(?!(?:mac|salt|fish|cookies|peanut|bread)\s+and\s+(?:cheese|vinegar|pepper|chips|cream|butter|jelly)\b)[a-z]+(?:\s+[a-z]+)?)\s+and\s+(?!(?:then|to|also|buy|get|pick|call|go|send|make|take|bring|put|clean|remind|add)\b|(?!(?:an?|the|some|one|two|three|four|five|six|\d+)\b)\w+\s+(?:the|my|our|an?|some|it)\b)(\S[^,]*)$", re.I), r"\1 and \2 \3"),
     # "physio is at 4 now" booked "physio is" (2026-12-26)
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+at\s+({_DIGIT_HOUR})\s+(?:now|instead)[\s.!]*$", re.I), r"move \1 to \2"),
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+({_AMOUNT})(?:\s+long)?\s+((?:on\s+)?{_A_DAY})[\s.!]*$", re.I), r"make \1 \3 \2 long"),
@@ -770,7 +770,9 @@ def run(state: EngineState, cfg) -> EngineState:
     # Courtesy is left ON here: FastRule's interrogative gate reads the raw
     # words to tell a question from a polite imperative.
     from assistant.intent.cleanup import strip_spoken_noise
-    text = strip_spoken_noise(text, drop_courtesy=False)
+    heard, text = text, strip_spoken_noise(text, drop_courtesy=False)
+    if is_follow_up(heard) and not is_follow_up(text):
+        text = heard            # "actually tuesday": the opener is what makes it a correction
     # ...and the command FRAME itself, which the noise passes cannot reach:
     # the damage is INSIDE a fixed phrase the routing depends on, not around
     # it. Runs after the stutter collapse so "remind me me to" is already one
