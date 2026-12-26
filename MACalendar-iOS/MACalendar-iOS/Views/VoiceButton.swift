@@ -468,7 +468,12 @@ struct VoiceButton: View {
                 requestPermission = { AVAudioSession.sharedInstance().requestRecordPermission($0) }
             }
             requestPermission { granted in
-                guard granted else { return }
+                guard granted else {
+                    Task { @MainActor in
+                        showHint(ReplyHint(code: "mic_unavailable", headline: MicGate.off, body: MicGate.offBody))
+                    }
+                    return
+                }
                 Task { @MainActor in
                     let eggs = EggStore.shared.settings.enabled
                     // The phone transcribes its own recordings (2026-10-10), so
@@ -939,9 +944,12 @@ struct VoiceButton: View {
         }
         // Did it read it differently? The compared creates say so directly;
         // a move, change or delete the phone made is not compared, so a Mac
-        // that did nothing at all where the phone did something is too.
+        // that did nothing at all where the phone did something is too, and one
+        // that did something where the phone said "Nothing was changed"
+        // (2026-12-26: two events it could not find were deleted).
         let differed = r.offline?.verdict == "changed"
             || (phone.changed && (r.committed ?? []).isEmpty)
+            || (!phone.changed && !r.refresh.isEmpty)
         let line = "\(Hub.The) corrected it: " + r.message
         if settings.showThinking {
             steps.append(TraceStep(stage: "verify", title: differed ? "\(Hub.The) corrected it" : "\(Hub.The) agrees",

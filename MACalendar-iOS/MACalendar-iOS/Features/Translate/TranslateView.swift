@@ -382,7 +382,7 @@ struct TranslateView: View {
         guard t.text == sent else { return }        // an answer about an older text
         translating = job.busy
         if job.status == "done" { translated = t.translation }
-        if job.status == "failed" { message = job.error }
+        if job.status == "failed" && mode == .text { message = job.error }
     }
 
     /// Follows the last text while the tab is open; the work itself does not need it.
