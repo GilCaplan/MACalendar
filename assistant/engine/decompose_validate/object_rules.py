@@ -542,7 +542,11 @@ def books_instead(text: str, action: str) -> bool:
     it" is the answer then."""
     if not _ABOUT_A_BOOKED_ONE.match(text or ""):
         return False
-    return action == "create_event" or (action == "create_todo" and bool(_NO_ERRAND.match(text)))
+    from assistant.intent.list_split import ACTION_VERBS
+    # "remove buy milk" takes a to-do away; "remove the wallpaper" is one
+    names_a_todo = re.match(r"\W*(?:please\s+)?(?:remove|cancel|drop)\s+(\w+)\s+\w", text, re.I)
+    return action == "create_event" or (action == "create_todo" and bool(
+        _NO_ERRAND.match(text) or names_a_todo and names_a_todo[1].lower() in ACTION_VERBS))
 
 
 def _verb_pattern(words) -> re.Pattern:
@@ -596,6 +600,29 @@ _TAKES_AWAY = re.compile(
     r"\b(?:cancel|call(?:ed|ing)?\s+off|delet|remov|era[sz]|earse|clear|drop|scrap|scratch|nix|trash|ditch|wipe|rid\s+of|throw|toss|skip|cross|strike|discard|kill|undo|lose|no\s+longer|anymore"
     r"|not\s+(?:happening|going|doing)|forget|never\s*mind|don['\u2019]?t\s+need|(?:won|can)['\u2019]?t|called\s+off|is\s+off)"
     r"|\btak(?:e|ing)\b.*\b(?:off|out)\b(?!\s+(?:of\s+)?(?:the|my)\s+(?!(?:\w+[\s-]+){0,3}?(?:calendar|calender|calander|diary|agenda|schedule|list|to-?\s?dos?|tasks?|plans?|week|day)\b))", re.I)
+
+
+_NOT_A_NAME = (r"(?:(?:my|the|our|today|tomorrow)(?:['\u2019]s)?\s+)?(?:[\w-]+\s+){0,2}?(?:list|calendar|diary|agenda|schedule|to-?\s?dos?|tasks?)\b"
+               r"|(?:the|my|our)\s+(?:week|month|day|morning|afternoon|evening|weekend|rest|moment|time|next|last|first|\d)"
+               r"|(?:today|tonight|tomorrow|yesterday|this|next|last|now|good|ever|me|us|you|it|that|them|an?|half|noon|midnight|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+               r"|then|early|earlier|later?|real|sure|free|every|each|all|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|january|february|march|april|may|june|july|august|september|october|november|december)\b|\d")
+_NAME_GOES_ON = re.compile(rf"\s+(?P<join>to|for|with|from|about)\s+(?!{_NOT_A_NAME})(?:(?:my|the|our)\s+)?[a-z][\w'\u2019-]*", re.I)
+_NAME_BEGAN = re.compile(r"^\s*(?:please\s+)?(?:delete|cancel|remove|erase|drop|scrap|skip|mark|tick\s+off|check\s+off|move|push|reschedule|postpone|shift)\s+(?:the\s+|my\s+|our\s+)?"
+                         r"(?P<first>[a-z]+)\s+(?:(?:the|my|with|to|an?)\s+)*$", re.I)
+
+
+def _name_in_full(text: str, title: str, action: str) -> str:
+    """The name to look for, with the part that was cut off it: "cancel the flight to
+    paris" looked for "flight" and took off the one to Lisbon, "delete the gift for dana"
+    the one for Maya, "mark call maya as done" ticked a gift (2026-12-26)."""
+    from assistant.intent.list_split import ACTION_VERBS
+    m = re.search(rf"(?<!\w){re.escape(title)}(?!\w)", text, re.I) if title and title.lower() not in ("it", "that", "this") else None
+    if not m:
+        return title
+    after, before = _NAME_GOES_ON.match(text, m.end()), _NAME_BEGAN.match(text[:m.start()])
+    end = after.end() if after and not (after["join"].lower() in ("to", "from") and action.startswith("update_")) else m.end()
+    start = before.start("first") if before and before["first"].lower() in ACTION_VERBS | {"call", "interview"} else m.start()
+    return text[start:end] if (start, end) != m.span() else title
 
 
 def _rule_only_when_told(state, item, action: str, only: bool) -> bool:
@@ -748,6 +775,10 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
             continue
         if _rule_only_when_told(state, item, action, len(pairs) == 1):
             continue
+        whole = _name_in_full((state.text if len(pairs) == 1 else item.text) or "", getattr(intent, "match_title", None) or "", action)
+        if whole != (getattr(intent, "match_title", None) or ""):
+            state.add_fix("validate", "name_in_full", intent.match_title, whole, note="the rest of the name was said too")
+            intent.match_title = whole
         _rule_the_whole_series(state, item, action, intent, len(pairs) == 1)
         if action == "update_event" and getattr(intent, "new_start_time", None) and not _AN_HOUR_SAID.search(f"{state.raw_text} {item.text}"):
             # "move the standup from monday to tuesday" went to 10:00 as well (2026-12-26)

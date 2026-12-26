@@ -181,3 +181,33 @@ def test_with_is_no_part_of_the_name():
     from assistant.common.naming import mostly_named
     assert not mostly_named({"lunch", "with", "dana"}, "Lunch with Priya Raman")
     assert mostly_named({"lunch", "with", "priya"}, "Lunch with Priya Raman")
+
+
+@pytest.mark.parametrize("said, title, same", [
+    ("buy a gift for dana", "Buy a birthday gift for Maya", False), ("buy a gift for maya", "Buy a birthday gift for Maya", True),
+    ("flight to paris", "Flight to Lisbon", False), ("lunch with prya", "Lunch with Priya Raman", True),
+    ("lunch with priya", "Lunch", True)])
+def test_whom_it_is_for_decides(said, title, same):
+    from assistant.common.naming import for_another
+    assert for_another(said, title) is not same
+
+
+def test_the_call_is_not_the_coffee(db):
+    _add_event(db, "Coffee with Maya", "2030-04-14", "17:00")
+    assert _find_event(db, "call with maya", None) is None
+    assert _find_event(db, "coffee with maya", None)["title"] == "Coffee with Maya"
+
+
+@pytest.mark.parametrize("text, title, action, whole", [
+    ("cancel the flight to paris", "flight", "delete_event", "flight to paris"),       # took off the one to Lisbon
+    ("delete the gift for dana", "gift", "delete_event", "gift for dana"),
+    ("move the call with maya to 5", "with maya", "update_event", "call with maya"),
+    ("mark call maya as done", "maya", "complete_todo", "call maya"),
+    ("move the flight to friday", "flight", "update_event", "flight"),
+    ("cancel gym for this week", "gym", "delete_event", "gym"),
+    ("delete milk from my shopping list", "milk", "delete_todo", "milk"),
+    ("cancel yoga for good", "yoga", "delete_event", "yoga"),
+    ("push the flight by an hour", "flight", "update_event", "flight")])
+def test_the_name_is_looked_for_in_full(text, title, action, whole):
+    from assistant.engine.decompose_validate.object_rules import _name_in_full
+    assert _name_in_full(text, title, action) == whole
