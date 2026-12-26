@@ -686,6 +686,9 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
     (r"set\s+(?:me\s+)?(?:an?|the|my)\s+alarm\s+(?:for|at)\s+(?:\d|noon|midnight|half|quarter)", "I can't set an alarm. Say \"remind me at\", the hour and what for"),
     (r"(?!remind\b)\S.*\s(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s+or\s+(?:on\s+)?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*[.!]?\s*$", "I need one day. Say which"),
+    (r"(?!remind\b)\S.*\beither\s+(?:on\s+)?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s+or\s+(?:on\s+)?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", "I need one day. Say which"),
+    (r"(?!remind\b)\S.*\s(?:a|the|one|two|three|four|five|\d+)\s+(?:days?|weeks?|nights?)\s+before\s+(?:the|my|our|\w+['\u2019]s)\s+(?!.*(?:\d|day\b(?<!birthday)|\b(?:week|month|end)\b))\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
+     "I can't count back from an event yet. Say the day"),
     # each was booked, or filed as a to-do called by the whole sentence (2026-12-26)
     (r"invite\s+\S+(?:\s+(?:and\s+)?\S+){0,3}?\s+to\s+(?:the|my|our)\s+(?!.*(?:\d|day\b|tonight|tomorrow|\b(?:next|this)\b))\S", "I can't invite someone to an event by voice. Open it to add them"),
     (r"split\s+(?:the|my|our)\s+\S.*?\s+(?:into|in)\s+(?:two|three|half|\d)\b(?!.*\b(?:tasks?|to-?dos?|lists?)\b)", "I can't split an event. Add the second one and say when it is"),

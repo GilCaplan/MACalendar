@@ -109,7 +109,7 @@ enum LocalEngine {
         #"\bset\s+events?\b"#,
         #"\bexecute\b"#,
         #"\bxq\b"#,
-        #"(?<!\bas\s)(?<!\bnot\s)(?<!\bis\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b"#,
+        #"(?<!\bas\s)(?<!\bnot\s)(?<!\bis\s)(?<!\bare\s)(?<!\ball\s)(?<!\bit's\s)(?<!\bthat's\s)\bdone\b"#,
         #"\bstop\b"#,
         #"\bsubmit\b"#,
         #"\bconfirm\b"#,
