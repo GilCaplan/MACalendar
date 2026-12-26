@@ -89,7 +89,7 @@ enum LocalEngine {
         let text = normalise(raw)
         guard !text.isEmpty, !notDoneHere(text) else { return Reading(actions: [], understood: false) }
         var actions: [Action] = []
-        for ask in splitAsks(everyDayBut(text)).flatMap(eachDay) {
+        for ask in splitAsks(everyDayBut(weeksOn(text, now: now, cal: cal))).flatMap(eachDay) {
             if let a = readOne(ask, now: now, cal: cal) { actions.append(a) }
         }
         let understood = !actions.isEmpty && actions.allSatisfy { $0.op != .other }
@@ -223,11 +223,37 @@ enum LocalEngine {
         if let m = ownDay.firstMatch(in: ask, range: whole), let r = Range(m.range(at: 1), in: ask) {
             return [String(ask[..<r.lowerBound]), String(ask[r.upperBound...])].map { normalise($0) }.flatMap(eachDay)
         }
+        let month = "(?:" + DateParse.months.joined(separator: "|") + ")", nth = "(\\d{1,2}(?:st|nd|rd|th))"
+        if match("\\b(?:every|each|weekly|or|from|between|cancel|delete|remove|move)\\b", ask) == nil,
+           let m = match("\\b(?:the|(\(month)))\\s+\(nth)\\s*,?\\s+and\\s+(?:the\\s+)?\(nth)\\b(?:\\s+of\\s+(\(month))\\b)?(?!\\s+(?:\(month)|to|until|through)\\b)", ask),
+           let r = Range(m.range, in: ask), let a = group(m, 2, in: ask), let b = group(m, 3, in: ask) {
+            let of = group(m, 1, in: ask) ?? group(m, 4, in: ask) ?? "the"       // "the 3rd and 10th of february": said once
+            return [a, b].map { ask.replacingCharacters(in: r, with: "\(of) \($0)") }
+        }
         let list = "(?<!\\bbetween )(?<!\\bnot )\\b(?:\(dayName))(?:\\s*,\\s*(?:on\\s+)?(?:\(dayName)))*\\s*,?\\s+and\\s+(?:on\\s+)?(?:\(dayName))\\b(?!\\s+(?:to|until|through)\\b)"
         guard match("\\b(?:every|each|weekly|or|from|cancel|delete|remove|move)\\b", ask) == nil, let m = match(list, ask),
               let r = Range(m.range, in: ask), let day = try? NSRegularExpression(pattern: dayName, options: [.caseInsensitive]) else { return [ask] }
         let days = day.matches(in: ask, range: m.range).compactMap { Range($0.range, in: ask).map { String(ask[$0]) } }
         return days.map { ask.replacingCharacters(in: r, with: $0) }
+    }
+
+    /// "a week from monday", "a fortnight today", "monday week": the date itself. They
+    /// were booked on that monday, or today. The Mac's `_weeks_on`.
+    static func weeksOn(_ said: String, now: Date, cal: Calendar) -> String {
+        let day = "((?:(?:next|this)\\s+)?(?:today|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day))"
+        var text = said.replacingOccurrences(of: #"\bin\s+a\s+fortnight\b"#, with: "in two weeks", options: [.regularExpression, .caseInsensitive])
+        let counted = "(\\b(?:on|for|to|by|until|before|from|of|till)\\s+)?(?:(?<!every )(?<!each )(?<!next )(?<!last )(?<!once )(?<!twice )(?<!times )(?<!days )(?<!day )(?<!hours )"
+            + "\\b(a|one|two|three|four)\\s+(week|fortnight)s?\\s+(?:(?:from|on|after)\\s+(?!today\\b)(?=\\S)|(?=to(?:day|morrow)\\b))" + day + "\\b"
+            + "|(?<!every )(?<!each )\\b" + day + "\\s+week\\b(?=\\s*(?:$|[,.;!?]|(?:at|from|for|with|then|and|instead|half|quarter|please)\\b|\\d)))"
+        while let m = match(counted, text), let r = Range(m.range, in: text) {
+            guard let word = group(m, 4, in: text) ?? group(m, 5, in: text), let first = DateParse.find(word, now: now, cal: cal).date else { return said }
+            let n = DateParse.number(group(m, 2, in: text)?.lowercased() ?? "a") * (group(m, 3, in: text)?.lowercased() == "fortnight" ? 2 : 1)
+            let ymd = first.split(separator: "-").compactMap { Int($0) }
+            guard ymd.count == 3, let from = cal.date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2], hour: 12)), let on = cal.date(byAdding: .day, value: 7 * n, to: from) else { return said }
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = cal; f.timeZone = cal.timeZone; f.dateFormat = "MMMM d"
+            text = text.replacingCharacters(in: r, with: (group(m, 1, in: text) ?? "on") + " " + f.string(from: on).lowercased())
+        }
+        return text
     }
 
     /// "every day except friday" repeats on the other days. The Mac's `_days_but`:
@@ -498,6 +524,18 @@ enum LocalEngine {
             var a = Action(op: .update, kind: .event)
             a.target = cleanTarget(target)
             a.extendMinutes = minutes
+            return a
+        }
+        // "push X an hour later", "push X by an hour"
+        if let m = match(verb + #"(.+?)\s+(?:by\s+)?(an?|one|two|three|half an|\d+)\s*(hours?|hrs?|minutes?|mins?|days?)(?:\s+(later|earlier|back|forward))?$"#, low),
+           let target = group(m, 1, in: ask), group(m, 4, in: low) != nil || match(#"^(?:push|postpone|delay)\b.*\sby\s"#, low) != nil,
+           match(#"\s(?:back|forward|later|earlier|up|for)$"#, target) == nil {
+            let q = group(m, 2, in: low) ?? "1", unit = group(m, 3, in: low) ?? "hour"
+            var minutes = q.hasPrefix("half") ? 30 : DateParse.number(q) * (unit.hasPrefix("h") ? 60 : unit.hasPrefix("d") ? 1440 : 1)
+            if ["earlier", "forward"].contains(group(m, 4, in: low) ?? "") { minutes = -minutes }
+            var a = Action(op: .update, kind: .event)
+            a.target = cleanTarget(target)
+            a.shiftMinutes = minutes
             return a
         }
         // "push X back an hour", "bring X forward by 30 minutes"
@@ -967,7 +1005,7 @@ enum DateParse {
     static let hourWords = ["one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
                             "nine": 9, "ten": 10, "eleven": 11, "twelve": 12]
     static let hw = "(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
-    static let clockCore = #"(?:(?:half past|quarter past|quarter to|quarter till|(?:\d{1,2}|five|ten|twenty|twenty[- ]five) (?:minutes )?(?:past|to|after|before))\s+(?:\d{1,2}|"# + hw +
+    static let clockCore = #"(?:(?:half(?: past)?|quarter past|quarter to|quarter till|(?:\d{1,2}|five|ten|twenty|twenty[- ]five) (?:minutes )?(?:past|to|after|before))\s+(?:\d{1,2}|"# + hw +
         #")|\d{1,2}(?::\d{2}|\.\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)?|"# + hw + #"(?:\s+(?:thirty|fifteen|forty[- ]five|o'clock|oclock))?|noon|midday|midnight|lunchtime|lunch time)"#
     static let ampm = #"(?:\s*(?:a\.?m\.?|p\.?m\.?|o'clock|oclock|o clock|in the morning|in the afternoon|in the evening|at night|tonight))?"#
 
@@ -982,14 +1020,14 @@ enum DateParse {
             s = s.replacingOccurrences(of: #"^"# + w + #"(?= (?:minutes )?(?:past|to|after|before) )"#, with: n, options: .regularExpression)
         }
         s = s.replacingOccurrences(of: " after ", with: " past ").replacingOccurrences(of: " before ", with: " to ")
-        if let r = s.range(of: #"^(half past|quarter past|quarter to|quarter till|(\d{1,2}) (?:minutes )?(past|to))\s+(\S+)"#,
+        if let r = s.range(of: #"^(half(?: past)?|quarter past|quarter to|quarter till|(\d{1,2}) (?:minutes )?(past|to))\s+(\S+)"#,
                            options: .regularExpression) {
             let piece = String(s[r])
             let parts = piece.split(separator: " ").map(String.init)
             let hourTok = parts.last!
             let base = Int(hourTok) ?? hourWords[hourTok] ?? -1
             guard base > 0 else { return nil }
-            if piece.hasPrefix("half past") { h = base; m = 30 }
+            if piece.hasPrefix("half") { h = base; m = 30 }
             else if piece.hasPrefix("quarter past") { h = base; m = 15 }
             else if piece.hasPrefix("quarter to") || piece.hasPrefix("quarter till") { h = base - 1; m = 45 }
             else if let n = Int(parts[0]) { if piece.contains(" past ") { h = base; m = n } else { h = base - 1; m = 60 - n } }
@@ -1090,7 +1128,7 @@ enum DateParse {
                 let whole = (Range(m.range, in: low).map { String(low[$0]) }) ?? ""
                 // a bare number is a clock only when it LOOKS like one: a
                 // preposition, a colon, am/pm, o'clock — "buy 5 apples" is a count
-                let looksLikeClock = whole.range(of: #"^\s*(?:at|by|@|around|about|from|starting at)\b|:|\.\d{2}|am|a\.m|pm|p\.m|o'clock|oclock|noon|midday|midnight|lunch|half past|quarter|past|thirty|fifteen|forty|in the (?:morning|afternoon|evening)|at night|tonight"#,
+                let looksLikeClock = whole.range(of: #"^\s*(?:at|by|@|around|about|from|starting at)\b|:|\.\d{2}|am|a\.m|pm|p\.m|o'clock|oclock|noon|midday|midnight|lunch|half|quarter|past|thirty|fifteen|forty|in the (?:morning|afternoon|evening)|at night|tonight"#,
                                                  options: .regularExpression) != nil
                 guard looksLikeClock else { continue }
                 // "for 2 hours" is a duration, not a clock

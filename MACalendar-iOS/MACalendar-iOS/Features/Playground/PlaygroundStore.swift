@@ -150,9 +150,12 @@ final class PlaygroundStore: ObservableObject {
         }
         tabs = list
         var cached: [String: PlayValue] = [:]
-        for name in list.map(\.name) + Self.retired.sorted() {
-            if let d = try? Data(contentsOf: viewURL(name)), let v = try? decoder.decode(PlayValue.self, from: d) {
-                cached[name] = v
+        // every view saved here, listed or not: MAChat and Translate are in no list, and
+        // each read of the list wiped theirs (2026-12-26). A tab that is gone took its file along.
+        for file in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        where file.hasPrefix("view-") && file.hasSuffix(".json") {
+            if let d = try? Data(contentsOf: folder.appendingPathComponent(file)), let v = try? decoder.decode(PlayValue.self, from: d) {
+                cached[String(file.dropFirst(5).dropLast(5))] = v
             }
         }
         for name in Set(views.keys).union(cached.keys) { put(name, cached[name]) }
