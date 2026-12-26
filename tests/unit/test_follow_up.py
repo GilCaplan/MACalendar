@@ -409,3 +409,9 @@ def test_short_words_after_a_booking(say, fresh_calendar):
     from assistant.engine.ingest.repair import is_ignorable, repair_command_frames
     assert not is_ignorable("undo") and repair_command_frames("undo") == "undo that"
     assert not fresh_calendar.get_todos()
+
+
+def test_a_deleted_event_already_over_is_dated(say, fresh_calendar):
+    fresh_calendar.create_event_from_dict({"title": "Coffee", "date": "2026-12-22", "start_time": "10:00", "end_time": "11:00"})
+    assert "already over" in say("cancel the coffee")
+    assert not fresh_calendar.search_events("coffee")
