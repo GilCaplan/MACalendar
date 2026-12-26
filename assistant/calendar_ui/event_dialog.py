@@ -27,6 +27,7 @@ from assistant.calendar_ui import icons
 from assistant.calendar_ui.dialog_utils import install_enter_confirms
 from assistant.calendar_ui.feed_events import ALL_DAY_ENDS, ALL_DAY_START, is_all_day
 from assistant.calendar_ui.styles import EVENT_COLORS, GRAY_TEXT
+from assistant.db.series import cadence_words
 
 # The Repeat combo's rows, in order. The product's four cadences (CLAUDE.md,
 # "Recurring events") — offering a fifth would promise what the db can't keep.
@@ -40,7 +41,9 @@ def _day_label(d: datetime.date, today: datetime.date | None = None) -> str:
     return text if d.year == today.year else f"{text} {d.year}"
 
 
-def _cadence_phrase(recurrence: str, start: datetime.date, recur_days: str = "") -> str:
+def _cadence_phrase(recurrence: str, start: datetime.date, recur_days: str = "", every: int = 1) -> str:
+    if every > 1:
+        return cadence_words(recurrence, every, (recur_days or "").split(","))
     days = [x.strip().capitalize() for x in (recur_days or "").split(",") if x.strip()]
     if recurrence == "weekly" and len(days) > 1:
         return "every " + ", ".join(days[:-1]) + " and " + days[-1]
@@ -58,7 +61,7 @@ def _ordinal(n: int) -> str:
 
 def repeat_hint(recurrence: str, start: datetime.date,
                 end: datetime.date | None, editing_series: bool = False,
-                today: datetime.date | None = None, recur_days: str = "") -> str:
+                today: datetime.date | None = None, recur_days: str = "", every: int = 1) -> str:
     """The caption under End repeat: what saving will book, in words.
 
     The end date is INCLUSIVE — "ends on 30 Oct" books the 30th — which is
@@ -69,7 +72,7 @@ def repeat_hint(recurrence: str, start: datetime.date,
     if not recurrence:
         return ("Saving stops the series here — the events after this one are removed."
                 if editing_series else "")
-    what = _cadence_phrase(recurrence, start, recur_days)
+    what = _cadence_phrase(recurrence, start, recur_days, every)
     if end is None:
         text = f"Repeats {what} with no end date — the next 12 months are booked."
     else:
@@ -587,7 +590,9 @@ class EventDialog(QDialog):
         hint = repeat_hint(
             self._recurrence(), self._date.date().toPyDate(), self._end_date(),
             editing_series=bool(self._event and self._event.get("series_id")),
-            recur_days=(self._event or {}).get("recur_days") or "")
+            recur_days=(self._event or {}).get("recur_days") or "",
+            every=(self._event or {}).get("recur_every") or 1
+            if self._recurrence() == (self._event or {}).get("recurrence") else 1)
         self._form.setRowVisible(self._ends_label, repeating)
         self._form.setRowVisible(self._repeat_hint, bool(hint))
         self._until.setVisible(repeating and self._ends.currentIndex() == 1)

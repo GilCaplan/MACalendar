@@ -1753,7 +1753,7 @@
       view: "system", tag: "the thesis", name: "the brain", rl: "◆ one brain", title: "One brain",
       z: [352, 256, 1.9],
       sum: `<p>One engine has the last word: the main computer's. <strong>Every device also carries an engine of its own</strong> &mdash; the phone answers first and the main computer re-checks it; another computer uses its own only when the main computer cannot be reached.</p>
-    <p class="figs">16 actions · 10 of them reachable by rule alone · 26 named rules · a test suite</p>`,
+    <p class="figs">16 actions · 10 of them reachable by rule alone · 27 named rules · a test suite</p>`,
       more: `<h3>How one command becomes an answer</h3>
     <p>Read straight through for the story; the engine view has each component's own mechanics.</p>
     <ol>
@@ -1772,7 +1772,7 @@
       each of those into atomic pieces.</li>
       <li><strong>Read each piece.</strong> Every atomic piece goes back to FastRule first; the model is
       asked only about the pieces the rules could not read, grounded on that piece's own words.</li>
-      <li><strong>Check the fields.</strong> 26 named rules run on the finished objects &mdash; and
+      <li><strong>Check the fields.</strong> 27 named rules run on the finished objects &mdash; and
       the observance gate, on what the assistant itself books.</li>
       <li><strong>Save what is ready.</strong> On a live command, whatever the rules built and the judge
       has no complaint about is saved before the model reads the rest, so the first events appear in
@@ -1911,14 +1911,14 @@
       z: [297, 424, 2.3],
       sum: `<p>One SQLite file holds everything: events and tasks are two of its 41 tables, alongside timers, counters, courses, assignments and training plans.</p>
     <p class="figs">yours, on your machine · a repeat is ordinary rows sharing a series id</p>`,
-      more: `<svg viewBox="0 0 380 208" role="img" aria-label="The twenty-three columns of one event row, grouped by what fills them: ten come from what you said, four the system decides, four are bookkeeping, and five exist only for a connected calendar.">
-  <text x="0" y="11" font-size="9" fill="var(--muted)">ONE EVENT ROW · 23 COLUMNS</text>
+      more: `<svg viewBox="0 0 380 208" role="img" aria-label="The twenty-four columns of one event row, grouped by what fills them: eleven come from what you said, four the system decides, four are bookkeeping, and five exist only for a connected calendar.">
+  <text x="0" y="11" font-size="9" fill="var(--muted)">ONE EVENT ROW · 24 COLUMNS</text>
   <rect x="0" y="20" width="380" height="52" rx="4" fill="var(--amber-soft)" stroke="var(--amber)" stroke-width="1.2"/>
-  <text x="7" y="33" font-size="8.5" fill="var(--amber)">FROM WHAT YOU SAID — 10</text>
+  <text x="7" y="33" font-size="8.5" fill="var(--amber)">FROM WHAT YOU SAID — 11</text>
   <g font-size="8.5">
     <text x="7" y="47" font-size="8.5">title</text><text x="52" y="47" font-size="8.5">date</text><text x="92" y="47" font-size="8.5">start_time</text>
     <text x="160" y="47" font-size="8.5">end_time</text><text x="222" y="47" font-size="8.5">attendees</text><text x="286" y="47" font-size="8.5">location</text>
-    <text x="7" y="62" font-size="8.5">description</text><text x="80" y="62" font-size="8.5">recurrence</text><text x="152" y="62" font-size="8.5">recurrence_end</text><text x="248" y="62" font-size="8.5">recur_days</text>
+    <text x="7" y="62" font-size="8.5">description</text><text x="80" y="62" font-size="8.5">recurrence</text><text x="152" y="62" font-size="8.5">recurrence_end</text><text x="248" y="62" font-size="8.5">recur_days</text><text x="312" y="62" font-size="8.5">recur_every</text>
   </g>
   <rect x="0" y="80" width="184" height="40" rx="4" fill="none" stroke="var(--model)" stroke-width="1.2"/>
   <text x="7" y="93" font-size="8.5" fill="var(--model)">THE SYSTEM DECIDES — 4</text>
@@ -2872,9 +2872,9 @@ series_id   NULL
     the rest of the command still runs.</p>`
     },
     validateobj: {
-      view: "engine", tag: "stage 3 · the object pass", name: "the field rules", rl: "3″ field rules", title: "The 26 named rules",
+      view: "engine", tag: "stage 3 · the object pass", name: "the field rules", rl: "3″ field rules", title: "The 27 named rules",
       z: [820, 82, 2.0],
-      sum: `<p>26 named rules run in a fixed order on the finished objects — each with a name, its own test, and its own line in the trace when it fires.</p>
+      sum: `<p>27 named rules run in a fixed order on the finished objects — each with a name, its own test, and its own line in the trace when it fires.</p>
     <p class="figs">no model involved · every applied fix is shown under its name</p>`,
       more: `<div class="tblwrap"><table>
       <tr><th>what it catches</th><th>the ruling</th></tr>
@@ -2885,7 +2885,7 @@ series_id   NULL
       <tr><td>a weekly series anchored on the wrong day</td><td>it starts on the soonest day the sentence names</td></tr>
       <tr><td>&ldquo;gym on monday and wednesday&rdquo;</td><td>one on each day the words list</td></tr>
       <tr><td>&ldquo;swap piano and yoga&rdquo;, &ldquo;undo that&rdquo;</td><td>answered that one change cannot do it, not tried on the nearest event</td></tr>
-      <tr><td>an unsupported cadence</td><td>rounded to daily, weekly, monthly or yearly &mdash; and <em>announced</em> in the reply</td></tr>
+      <tr><td>an unsupported cadence, like &ldquo;twice a week&rdquo;</td><td>rounded to daily, weekly, monthly or yearly &mdash; and <em>announced</em> in the reply</td></tr>
       <tr><td>&ldquo;remove X from my list&rdquo; parsed as a new task</td><td>a remove instruction is the delete it says, never a row</td></tr>
       <tr><td>&ldquo;does my daughter have a recital?&rdquo;</td><td>a question asks; it does not create</td></tr>
       <tr><td>&ldquo;should I add yoga tomorrow?&rdquo;</td><td>neither created nor dropped &mdash; offered, and it waits</td></tr>
@@ -2900,10 +2900,10 @@ series_id   NULL
       <tr><td>a clock that is not on the clock &mdash; &ldquo;30:00&rdquo;, hour thirty</td><td>dropped, never written; the item takes the untimed floor and the reply says so. Two live rows once carried it</td></tr>
     </table></div>
     <p>English supports both readings of &ldquo;until&rdquo;, so the project picks one and applies it
-    everywhere rather than guessing per sentence. A cadence is only ever daily, weekly, monthly or yearly &mdash; rounding a yearly series to monthly would book it twelve times too often; anything
-    else is rounded to one of those, and the rounding is said out loud rather than done quietly —
-    &ldquo;every other tuesday&rdquo; became one event before anyone noticed, and &ldquo;every
-    weekday&rdquo; books Shabbat.</p>
+    everywhere rather than guessing per sentence. A cadence is only ever daily, weekly, monthly or yearly &mdash; rounding a yearly series to monthly would book it twelve times too often; how many
+    apart is kept beside it (&ldquo;every 3 days&rdquo;, &ldquo;every other tuesday&rdquo;). Anything
+    else, like &ldquo;twice a week&rdquo;, is rounded to one of those, and the rounding is said out loud
+    rather than done quietly.</p>
     <p>The weekly-anchor rule has a scar to show: &ldquo;stand-up every Sunday and Tuesday at 9&rdquo; once
     produced 106 events, not one of them on a Sunday or a Tuesday.</p>
     <h3>And one rule that refuses rather than repairs</h3>
@@ -3084,7 +3084,7 @@ series_id   NULL
       self-correction. Idempotent, and it never touches titles, dates, times or targets.</td></tr>
       <tr><td>lead_time</td><td>&ldquo;remind me 30 minutes before&rdquo; &rarr; a number of minutes. It
       returns the text unchanged when the clause IS the whole command.</td></tr>
-      <tr><td>recurrence</td><td>the cadence, rounded to daily/weekly/monthly/yearly, carrying the original words
+      <tr><td>recurrence</td><td>the cadence and how many apart, rounded to daily/weekly/monthly/yearly when it is neither, carrying the original words
       so the reply can announce the rounding, and the soonest weekday the sentence names.</td></tr>
       <tr><td>coordination</td><td>does this &ldquo;and&rdquo; join two THINGS or two ASKS?</td></tr>
       <tr><td>list_split · quantity</td><td>one title into several items, capped at ten items; and a spoken
@@ -5416,7 +5416,7 @@ else __runDemos();
     "recurrence": "weekly",
     "recur_days": [],
     "recur_until": null,
-    "recurrence_rounded": true
+    "recurrence_rounded": false
    }
   },
   {
@@ -6002,22 +6002,28 @@ else __runDemos();
   },
   "board_d": {
    "n": 1200,
-   "off": 92.7,
-   "on": 92.7,
-   "fixed": 0,
+   "off": 95.6,
+   "on": 95.7,
+   "fixed": 1,
    "broke": 0,
-   "disagreed": 3,
+   "disagreed": 1,
    "by_reentries": {
     "0": {
-     "n": 1175,
-     "off": 1100,
-     "on": 1100,
+     "n": 1184,
+     "off": 1134,
+     "on": 1134,
      "net": 0
     },
     "1": {
-     "n": 25,
+     "n": 15,
      "off": 12,
-     "on": 12,
+     "on": 13,
+     "net": 1
+    },
+    "2": {
+     "n": 1,
+     "off": 1,
+     "on": 1,
      "net": 0
     }
    }
@@ -6071,7 +6077,7 @@ else __runDemos();
     {
      "stage": "done",
      "title": "Fast answer",
-     "detail": "rules answered in 0.1 s · reviewing in the background",
+     "detail": "rules answered in 0.0 s · reviewing in the background",
      "ok": true,
      "outcome": ""
     }
@@ -6082,7 +6088,7 @@ else __runDemos();
    "label": "a compound on the deep path",
    "text": "book the gym at 6 and remind me to buy milk",
    "parse": "deep",
-   "message": "Created event 'gym' on Wednesday, Sep 9, 2026 from 6 PM to 7 PM. Added 'buy milk' to Today tagged Groceries.",
+   "message": "Created event 'gym' on Wednesday, Sep 9, 2026 from 6 PM to 7 PM. Added 'buy milk' to General tagged Groceries.",
    "boundaries": [
     {
      "name": null,
@@ -6098,7 +6104,7 @@ else __runDemos();
     },
     {
      "name": null,
-     "value": "create event · title=gym · date=2026-09-09 (Wednesday 9 September) · start_time=18:00 (6pm) | create todo · title=buy milk · due_date=2026-09-09 (Wednesday 9 S…"
+     "value": "create event · title=gym · date=2026-09-09 (Wednesday 9 September) · start_time=18:00 (6pm) | create todo · title=buy milk"
     },
     {
      "name": null,
@@ -6135,6 +6141,13 @@ else __runDemos();
      "outcome": ""
     },
     {
+     "stage": "validate",
+     "title": "Sanity fixes",
+     "detail": "todo_list_by_day: 2026-09-09 (no day was said: not due today); today→general (today only when said or due today)",
+     "ok": true,
+     "outcome": ""
+    },
+    {
      "stage": "verify",
      "title": "Cross-check",
      "detail": "2 object(s) — every field traced back to the words",
@@ -6151,7 +6164,7 @@ else __runDemos();
     {
      "stage": "execute",
      "title": "Create Todo",
-     "detail": "Added 'buy milk' to Today tagged Groceries.",
+     "detail": "Added 'buy milk' to General tagged Groceries.",
      "ok": true,
      "outcome": ""
     },
@@ -6165,7 +6178,7 @@ else __runDemos();
     {
      "stage": "done",
      "title": "Done",
-     "detail": "deep path · 0.1 s total",
+     "detail": "deep path · 0.2 s total",
      "ok": true,
      "outcome": ""
     }
@@ -6176,7 +6189,7 @@ else __runDemos();
    "label": "three things, rewritten one per thing",
    "text": "on friday create an event for the dentist, a haircut and the gym",
    "parse": "deep",
-   "message": "I went ahead, but start_time = 09:00 (9am) — nothing in the words said it. Created event 'dentist' on Friday, Sep 11, 2026 from 9 AM to 10 AM. Created event 'haircut' on Friday, Sep 11, 2026 from 9 AM to 10 AM. Created event 'gym' on Friday, Sep 11, 2026 from 9 AM to 10 AM.",
+   "message": "No time was said, so I used 9am. Created event 'dentist' on Friday, Sep 11, 2026 from 9 AM to 10 AM. Created event 'haircut' on Friday, Sep 11, 2026 from 9 AM to 10 AM. Created event 'gym' on Friday, Sep 11, 2026 from 9 AM to 10 AM.",
    "boundaries": [
     {
      "name": null,
@@ -6310,7 +6323,7 @@ else __runDemos();
     {
      "stage": "done",
      "title": "Done",
-     "detail": "deep path · 0.1 s total",
+     "detail": "deep path · 0.2 s total",
      "ok": true,
      "outcome": ""
     }
@@ -6321,7 +6334,7 @@ else __runDemos();
    "label": "a seam inside one ask",
    "text": "take out the trash. also, put milk on my shopping list",
    "parse": "deep",
-   "message": "Added 'milk' to Today tagged Groceries. Added 'take out the trash' to Today tagged Errands.",
+   "message": "Added 'milk' to General tagged Groceries. Sorry, I couldn't read this part: “take out the trash”.",
    "boundaries": [
     {
      "name": null,
@@ -6337,7 +6350,7 @@ else __runDemos();
     },
     {
      "name": null,
-     "value": "create todo · title=milk · due_date=2026-09-09 (Wednesday 9 September)"
+     "value": "create todo · title=milk"
     },
     {
      "name": null,
@@ -6374,9 +6387,16 @@ else __runDemos();
      "outcome": ""
     },
     {
+     "stage": "validate",
+     "title": "Sanity fixes",
+     "detail": "todo_list_by_day: 2026-09-09 (no day was said: not due today); today→general (today only when said or due today)",
+     "ok": true,
+     "outcome": ""
+    },
+    {
      "stage": "execute",
      "title": "Create Todo",
-     "detail": "Added 'milk' to Today tagged Groceries.",
+     "detail": "Added 'milk' to General tagged Groceries.",
      "ok": true,
      "outcome": ""
     },
@@ -6388,44 +6408,30 @@ else __runDemos();
      "outcome": ""
     },
     {
-     "stage": "llm",
-     "title": "Read part 1",
-     "detail": "ollama:llama3.1:8b · 0 history example(s) used",
-     "ok": true,
-     "outcome": ""
-    },
-    {
      "stage": "validate",
      "title": "Sanity fixes",
-     "detail": "None→2026-09-09 (due_date)",
+     "detail": "None→2026-09-09 (due_date); todo_list_by_day: 2026-09-09 (no day was said: not due today)",
      "ok": true,
      "outcome": ""
     },
     {
      "stage": "verify",
      "title": "Cross-check",
-     "detail": "2 object(s) — every field traced back to the words",
-     "ok": true,
-     "outcome": ""
-    },
-    {
-     "stage": "execute",
-     "title": "Create Todo",
-     "detail": "Added 'take out the trash' to Today tagged Errands.",
+     "detail": "1 object(s) — every field traced back to the words",
      "ok": true,
      "outcome": ""
     },
     {
      "stage": "validate",
      "title": "Labels",
-     "detail": "item_2: Groceries; item_1: Errands",
+     "detail": "item_2: Groceries",
      "ok": true,
      "outcome": ""
     },
     {
      "stage": "done",
      "title": "Done",
-     "detail": "deep path · 33.6 s total",
+     "detail": "deep path · 0.1 s total",
      "ok": true,
      "outcome": ""
     }
@@ -6436,7 +6442,7 @@ else __runDemos();
    "label": "a subject that names nothing",
    "text": "add this on my calendar",
    "parse": "deep",
-   "message": "I left 'add this on my calendar' alone — I couldn't make out what to create from “add this on my calendar”.",
+   "message": "Sorry, I couldn't read this part: “add this on my calendar”.",
    "boundaries": [
     {
      "name": null,
@@ -6489,20 +6495,6 @@ else __runDemos();
      "outcome": ""
     },
     {
-     "stage": "llm",
-     "title": "Read part 1",
-     "detail": "ollama:llama3.1:8b · 0 history example(s) used",
-     "ok": true,
-     "outcome": ""
-    },
-    {
-     "stage": "llm",
-     "title": "Re-read part 1 as an event",
-     "detail": "ollama:llama3.1:8b · 0 history example(s) used",
-     "ok": true,
-     "outcome": ""
-    },
-    {
      "stage": "verify",
      "title": "Cross-check",
      "detail": "0 object(s) — every field traced back to the words",
@@ -6510,21 +6502,14 @@ else __runDemos();
      "outcome": ""
     },
     {
-     "stage": "execute",
-     "title": "Held back",
-     "detail": "item_1: I couldn't make out what to create from “add this on my calendar”",
-     "ok": false,
-     "outcome": "held_back"
-    },
-    {
      "stage": "done",
      "title": "Done",
-     "detail": "deep path · 9.3 s total",
+     "detail": "deep path · 0.0 s total",
      "ok": true,
      "outcome": ""
     }
    ],
-   "hint": "title_refused"
+   "hint": ""
   },
   {
    "label": "disfluent, then clean",
@@ -6573,7 +6558,7 @@ else __runDemos();
     {
      "stage": "done",
      "title": "Fast answer",
-     "detail": "rules answered in 0.1 s · reviewing in the background",
+     "detail": "rules answered in 0.0 s · reviewing in the background",
      "ok": true,
      "outcome": ""
     }

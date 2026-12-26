@@ -23,16 +23,9 @@ import re
 # this specific label when the committed object's own `recur_days` already
 # has more than one day in it, rather than announcing a rounding that did
 # not happen.
-_FEW = r"(?:\d{1,2}|two|three|four|five|six)"
 _UNSUPPORTED_CADENCE = [
-    # "" is called what was said: "every three days"
-    (rf"\bevery\s+(?:(?:other|second|third|{_FEW})\s+days?|{_FEW}\s+(?:weeks|months)"
-     r"|(?:second|third)\s+(?:week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?!\s+of\b))\b", ""),
-    (r"\bevery\s+other\b|\bfortnight|\bbi-?weekly\b|\balternate\s+\w+days?\b",
-     "every other week"),
     (r"\b(twice|three times|3 times|two times)\s+(a|per)\s+(week|day|month)\b",
      "more than once a period"),
-    (r"\bevery\s+(weekday|week\s?day)\b", "weekdays only"),
     (r"\bevery\s+\w+day\s+and\s+\w+day\b", "two days a week"),
 ]
 
@@ -49,8 +42,8 @@ _EMPTY_NOUNS = {"event", "events", "activity", "thing", "item"}
 
 def unsupported_cadence(text: str) -> str | None:
     for pat, label in _UNSUPPORTED_CADENCE:
-        if m := re.search(pat, text):
-            return label or m[0]
+        if re.search(pat, text):
+            return label
     return None
 
 

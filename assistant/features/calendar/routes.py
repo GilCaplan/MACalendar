@@ -400,6 +400,7 @@ def series_get(event_id: int):
         "recurrence": event.get("recurrence") or "",
         "recurrence_end": event.get("recurrence_end") or "",
         "recur_days": event.get("recur_days") or "",
+        "recur_every": event.get("recur_every") or 1,
         "count": len(instances),
         "instances": instances,
     })

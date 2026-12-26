@@ -12,8 +12,8 @@ is fine when it is right and dangerous when it is not:
     "daven mincha every weekday at 1:30pm"
         366 daily events, including every Shabbat.
 
-The anchor bug is fixed. The rounding is not — it cannot be, without a richer
-model — so it is announced instead.
+The anchor bug is fixed. Every other, every N and weekdays are kept as said since
+2026-12-26; what is left to round ("twice a week") is announced.
 """
 from __future__ import annotations
 
@@ -26,10 +26,7 @@ from assistant.engine.decompose_validate.text_helpers import unsupported_cadence
 
 
 @pytest.mark.parametrize("text, label", [
-    ("therapy every other tuesday at 5pm", "every other week"),
-    ("standup fortnightly at 9am", "every other week"),
     ("gym twice a week at 6am", "more than once a period"),
-    ("daven mincha every weekday at 1:30pm", "weekdays only"),
     ("standup every sunday and tuesday at 9am", "two days a week"),
 ])
 def test_cadences_the_model_cannot_express_are_detected(text, label):
@@ -38,6 +35,8 @@ def test_cadences_the_model_cannot_express_are_detected(text, label):
 
 @pytest.mark.parametrize("text", [
     "gym every monday at 6am",
+    "therapy every other tuesday at 5pm",
+    "daven mincha every weekday at 1:30pm",
     "go pray mincha-maariv every day at 1900 until oct 6th",
     "pay rent every month on the 1st",
     "lunch with Tal every friday at noon",

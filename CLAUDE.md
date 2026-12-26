@@ -720,12 +720,13 @@ reading its fixed/broke pair.
 `recurrence` is only ever `daily`, `weekly`, `monthly` or `yearly` (the fourth
 added 2026-09-08: rounding a yearly series to monthly is 12x wrong and fires
 eleven times nobody asked for, so it is the one cadence rounding could not
-honestly cover). Anything a speaker
-says that is not one of those gets rounded to one that is, and the rounding is
+honestly cover), and `recur_every` says how many apart ("every 3 days",
+"every other tuesday"; Gil, 2026-12-26). Anything else a speaker
+says ("twice a week") gets rounded to one of those, and the rounding is
 announced in the reply rather than done quietly. **A weekly series may name
 SEVERAL weekdays** — `recur_days` carries them ("every tuesday and thursday");
-that is WHICH days a weekly series lands on, not a fourth cadence — "every other tuesday" became
-one event before anyone noticed, and "every weekday" books Shabbat.
+that is WHICH days a weekly series lands on, not a fourth cadence. "Every
+weekday" is `recurrence.work_days()`: Sunday to Thursday in Israel.
 
 **A to-do that repeats is an event series with ONE rolling linked to-do**
 (DEVQA Q61): ticking it moves it to the next date, so never file one to-do

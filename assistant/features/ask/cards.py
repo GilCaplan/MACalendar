@@ -70,12 +70,12 @@ NOTE = 300
 
 def _repeats(e: dict) -> str:
     """"Every week on Tuesday and Thursday, until 30 Jun"."""
-    every = {"daily": "day", "weekly": "week", "monthly": "month", "yearly": "year"}.get(e.get("recurrence") or "")
-    if not every:
+    from assistant.db.series import cadence_words
+    said = cadence_words(e.get("recurrence") or "", e.get("recur_every") or 1, str(e.get("recur_days") or "").split(","))
+    if not said:
         return ""
-    days = [d.strip().capitalize() for d in str(e.get("recur_days") or "").split(",") if d.strip()]
     end = str(e.get("recurrence_end") or "")
-    return f"Every {every}" + (" on " + " and ".join(days) if days else "") + (f", until {day_name(end)}" if end else "")
+    return said[0].upper() + said[1:] + (f", until {day_name(end)}" if end else "")
 
 
 def details(db, row: dict) -> list[str]:

@@ -31,7 +31,7 @@ PRIORITIES = ("none", "low", "medium", "high")
 _EVENT_TEXT = {"title": 200, "location": 300, "description": 5000, "category": 60}
 _TODO_TEXT = {"title": 200, "notes": 5000, "list_name": 40}
 _EVENT_FIELDS = set(_EVENT_TEXT) | {"date", "start_time", "end_time", "attendees", "recurrence",
-                                    "recurrence_end", "recur_days", "reminder_minutes",
+                                    "recurrence_end", "recur_days", "recur_every", "reminder_minutes",
                                     "color", "client_token"}
 _TODO_FIELDS = set(_TODO_TEXT) | {"due_date", "priority", "tags", "quantity", "client_token"}
 
@@ -136,6 +136,10 @@ def event(item) -> dict:
         if not days or any(d not in WEEKDAY_INDEX for d in days):
             raise ItemError("recur_days must be weekday names, e.g. sunday")
         out["recur_days"] = days
+    if "recur_every" in item:
+        if "recurrence" not in out:
+            raise ItemError("recur_every needs recurrence")
+        out["recur_every"] = _int(item["recur_every"], "recur_every", 1, 99)
     if "reminder_minutes" in item:
         out["reminder_minutes"] = _int(item["reminder_minutes"], "reminder_minutes", 0, 10080)
     if "color" in item:

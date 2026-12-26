@@ -14,26 +14,23 @@ from assistant.db.common import _memory_feedback, _utcnow_iso
 from assistant.db.like import LIKE_ESCAPE, like_pattern
 from assistant.db.observance import _skip_for_observance, _skip_user_day
 from assistant.db.schema import TWO_WAY_SOURCES
-from assistant.db.series import _next_date, _SeriesSeed, dates_before
+from assistant.db.series import _next_date, _SeriesSeed, dates_before, every_of
 from assistant.db.sources import record_feed_edit
 from assistant.db.when import tidy
 
 logger = logging.getLogger(__name__)
 
 
-def _store_recur_days(conn, first_id: int, recurrence: str, days) -> None:
-    """The series' weekdays, on every row of it (2026-09-24). The column is
-    served to the clients and was never written: "every tuesday and
-    thursday" expanded onto both days and then recorded '', so anything that
-    later read the series back saw a one-day weekly series. Shared by the
-    voice path and the manual one so they cannot drift again."""
+def _store_rhythm(conn, series_id: int, recurrence: str, days, every: int) -> None:
+    """The series' weekdays and how far apart it comes, on every row of it. Every
+    way of building a series ends here: the weekdays were expanded and then
+    recorded as '' (2026-09-24, 2026-11-29), so whatever read the series back
+    saw a one-day weekly one."""
     days = [d for d in days if d in _WEEKDAY_NUM]
     if recurrence != "weekly" or len(days) < 2:
-        return
-    row = conn.execute("SELECT series_id FROM events WHERE id = ?", (first_id,)).fetchone()
-    sid = row[0] if row and row[0] is not None else first_id
-    conn.execute("UPDATE events SET recur_days = ? WHERE id = ? OR series_id = ?",
-                 (",".join(days), first_id, sid))
+        days = []
+    conn.execute("UPDATE events SET recur_days = ?, recur_every = ? WHERE id = ? OR series_id = ?",
+                 (",".join(days), every, series_id, series_id))
 
 
 #: Every read of events says whether it has a linked to-do and whether that is
@@ -122,8 +119,6 @@ class EventsMixin:
                 self._create_series_instances(
                     conn, first_id, intent, recurrence, recur_until, color, category
                 )
-                _store_recur_days(conn, first_id, recurrence,
-                                  getattr(intent, "recur_days", None) or [])
 
         return first_id
 
@@ -170,12 +165,13 @@ class EventsMixin:
         # fell on Shabbat (Gil, 2026-12-25).
         anchored_on_holy = anchored_on_holy or getattr(intent, "several_days", False) or (
             recurrence == "daily" and not intent.start_time) or (recurrence == "yearly" and bool(_A_DATE_TO_KEEP.search(intent.title)))
+        days, every = getattr(intent, "recur_days", None) or [], every_of(getattr(intent, "recur_every", 1))
         count = 0
         max_instances = 500  # hard safety cap
 
         while count < max_instances:
             current = _next_date(current, recurrence, anchor_day=anchor_day,
-                                 recur_days=getattr(intent, "recur_days", None))
+                                 recur_days=days, every=every)
             if current > end_date:
                 break
             # Anchored on Shabbat keeps Shabbat — but not a day the user
@@ -232,6 +228,7 @@ class EventsMixin:
                 ),
             )
             count += 1
+        _store_rhythm(conn, first_id, recurrence, days, every)
 
     def find_duplicate_event(self, title: str, date: str, start_time: str,
                              recurrence: str = "") -> dict | None:
@@ -330,11 +327,6 @@ class EventsMixin:
                     conn, first_id, seed, recurrence, recur_until,
                     data.get("color", "#0078d4"), category,
                 )
-                # The manual path never stored the weekdays either (found
-                # 2026-11-29 by the Sunday tests): a "sunday and wednesday"
-                # series made in the "+" form expanded onto both days, then
-                # read back as a one-day weekly series.
-                _store_recur_days(conn, first_id, recurrence, seed.recur_days)
 
         return first_id
 
@@ -727,6 +719,8 @@ class EventsMixin:
                 # weekdays; each of those used to be dropped here.
                 if recurrence:
                     seed_row = {**instance, **fields}
+                    if recurrence != old_recur:          # "every 3 days" made weekly is every week
+                        seed_row["recur_every"] = fields.get("recur_every", 1)
                     self._create_series_instances(
                         conn, series_id, _SeriesSeed(seed_row, date=instance["date"]),
                         recurrence, recur_until,
@@ -784,20 +778,20 @@ class EventsMixin:
                 anchored = _skip_for_observance(first_day, seed.start_time, seed.title,
                                                 seed.description, user_days=False)
                 now = stamp = _utcnow_iso()
-                for day in dates_before(first_day, start, first["recurrence"], seed.recur_days):
+                for day in dates_before(first_day, start, first["recurrence"], seed.recur_days, seed.recur_every):
                     if (_skip_for_observance(day, seed.start_time, seed.title, seed.description)
                             if not anchored else _skip_user_day(day)):
                         continue
                     conn.execute(
                         "INSERT INTO events (title, date, start_time, end_time, attendees, location,"
                         " description, color, created_at, updated_at, series_id, recurrence,"
-                        " recurrence_end, recur_days, category, reminder_minutes)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        " recurrence_end, recur_days, recur_every, category, reminder_minutes)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (first["title"], day.isoformat(), first["start_time"], first["end_time"],
                          first.get("attendees") or "", first.get("location") or "",
                          first.get("description") or "", first.get("color") or "", now, stamp,
                          series_id, first["recurrence"], first.get("recurrence_end") or "",
-                         first.get("recur_days") or "", first.get("category") or "",
+                         first.get("recur_days") or "", seed.recur_every, first.get("category") or "",
                          first.get("reminder_minutes")))
                     added += 1
         return {"series_id": series_id, "added": added, "removed": removed}

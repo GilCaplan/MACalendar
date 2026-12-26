@@ -105,7 +105,7 @@ def test_a_changed_layout_raises_the_schema_number(tmp_path):
     with db._conn() as c:
         shape = sorted((t, r[1]) for (t,) in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
                        if not t.startswith("sqlite_") for r in c.execute(f"PRAGMA table_info({t})"))
-    assert (SCHEMA_VERSION, hashlib.sha1(repr([tuple(x) for x in shape]).encode()).hexdigest()[:10]) == (7, "b67fde65f3")
+    assert (SCHEMA_VERSION, hashlib.sha1(repr([tuple(x) for x in shape]).encode()).hexdigest()[:10]) == (8, "82fd5353ea")
 
 
 def test_a_column_that_could_not_be_added_is_an_error_in_the_log(caplog):

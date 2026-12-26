@@ -163,7 +163,7 @@ def test_the_day_named_is_the_day_answered(said, read):
 
 
 def test_every_morning_but_one_and_one_day_or_another(ask):
-    assert "weekly event 'run'" in ask("run every morning at 6 except saturday")
+    assert "'run' every week on Sunday, Monday" in ask("run every morning at 6 except saturday")
     assert "I need one day" in ask("coffee with sam on tuesday or wednesday")
     assert "I need one day" in ask("the plumber can come either sunday or monday at 10")
     assert "count back" in ask("pick up the suit two days before the wedding")

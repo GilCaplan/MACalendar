@@ -9,6 +9,7 @@ from assistant.actions import register
 from assistant.actions.base import BaseAction, BaseIntent
 from assistant.actions.calendar.intent import CalendarIntent, DeleteEventIntent, QueryScheduleIntent, UpdateEventIntent
 from assistant.common.naming import for_another, mostly_named, says
+from assistant.db.series import cadence_words
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 
@@ -91,8 +92,10 @@ class CreateEventAction(BaseAction):
         if intent.several_days:
             return f"Created event '{intent.title}', all day from {_fmt_date(intent.date)} to {_fmt_date(intent.recur_until)}."
         if intent.recurrence:
-            reply = (f"Created recurring {intent.recurrence} event '{intent.title}' "
-                     f"starting on {_fmt_date(intent.date)}")
+            kind = f"Created recurring {intent.recurrence} event '{intent.title}'"
+            if intent.recur_every > 1 or len(intent.recur_days) > 1:
+                kind = f"Created event '{intent.title}' {cadence_words(intent.recurrence, intent.recur_every, intent.recur_days)},"
+            reply = (f"{kind} starting on {_fmt_date(intent.date)}")
             if intent.recur_until:
                 reply += f", until {_fmt_date(intent.recur_until)}"
                 if getattr(intent, "series_end_defaulted", False):

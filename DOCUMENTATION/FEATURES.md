@@ -471,8 +471,8 @@ wrote out day by day is folded back into one, on the weekdays its copies fell
 on, but two exams with one title stay two. Also from the words: an hour the
 text never says makes a to-do, a non-date or an end not after the start is
 dropped, a lone weekday a week late ("by friday") moves to the soonest, a
-priority nobody gave goes, "every other week" is written weekly with a
-warning, and an item not in the text is a warning. Probe (12 phrasings, local
+priority nobody gave goes, "every other week" is weekly, 2 apart
+(`recur_every`), and an item not in the text is a warning. Probe (12 phrasings, local
 model): ~15-35 s a draft, ~100 s when it writes a series out before it is
 folded; a list cap to stop that was tried and dropped, because the copies
 filled it and pushed the next item out. Not the engine and not a second parser: the result is a file the
@@ -3564,7 +3564,11 @@ configured place. Tests: `tests/unit/test_holy_windows.py`,
 `childAt` + `QTest.mouseClick` through the line).
 
 ### Recurring events
-**What:** daily / weekly / monthly / **yearly** series — anything else is
+**What:** daily / weekly / monthly / **yearly** series, or **every N** of them
+("every 3 days", "every second tuesday", "fortnightly", "every other month":
+`events.recur_every`, 1 for every time). "Every weekday" is Sunday to Thursday
+with the Jewish calendar's Israel setting, else Monday to Friday, and the reply
+names the days. Anything else ("twice a week") is
 rounded and the rounding is announced; "until" excludes its day,
 "through"/"including" keep it; weekly series start on the soonest named
 weekday, and a weekly series may name **several** weekdays.

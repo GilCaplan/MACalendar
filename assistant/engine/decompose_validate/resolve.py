@@ -34,6 +34,7 @@ import re
 from assistant.common.wordlists import MONTH_ABBR_INDEX as _MONTHS
 from assistant.common.wordlists import WEEKDAY_INDEX as _WD
 from assistant.common.wordlists import WEEKDAYS
+from assistant.intent import recurrence as _recur
 
 #: ABBREVIATIONS are in _MONTHS too ("Oct 6", "sept 14"): without them an
 #: ordinary written date resolved to nothing and left an `until` bound unapplied.
@@ -729,7 +730,7 @@ def resolve_recurrence(said: str) -> dict | None:
     # produced a recurrence at all. ("biweekly" never matched \bweekly\b: there
     # is no word boundary inside it.)
     if not re.search(r"\b(every|each|daily|weekly|monthly|nightly|everyday|"
-                     r"biweekly|fortnightly|annually|yearly|"
+                     r"bi-?weekly|fortnightly|alternate|weekdays|annually|yearly|"
                      r"(?:once|twice|thrice|\d+\s+times)\s+a)\b", t):
         return None
 
@@ -747,21 +748,20 @@ def resolve_recurrence(said: str) -> dict | None:
                  r"april|may|june|july|august|september|october|november|december))\b", t):
         return {"cadence": "yearly", "days": [], "rounded": False}
 
-    # ROUNDED cadences: representable only approximately, and the reply has to
-    # SAY so. Ordered most specific first -- "every other day" is daily-rounded,
-    # and a plain "every other" check would have called it weekly.
-    rounded = bool(re.search(
-        r"\b(every other|biweekly|fortnightly|twice a|thrice a|"
-        r"every \w+ (?:days|weeks|months)|every weekday|every weekend"
-        r"|every (?:second|third) (?:week|" + "|".join(WEEKDAYS) + r")(?! of)s?)\b", t))
+    if apart := _recur.every_n(t):
+        return {"cadence": apart[1], "days": days if apart[1] == "weekly" else [], "rounded": False}
+    if _recur._WORK_WEEK.search(t):
+        return {"cadence": "weekly", "days": _recur.work_days(), "rounded": False}
 
-    if re.search(r"\b(twice a day|every (?:other|second|third) day|every \w+ days|\d+ times a day)\b", t):
-        return {"cadence": "daily", "days": [], "rounded": True}
-    if re.search(r"\bevery weekday\b", t):
+    # ROUNDED cadences: representable only approximately, and the reply has to
+    # SAY so.
+    rounded = bool(re.search(r"\b(twice a|thrice a|every weekend)\b", t))
+
+    if re.search(r"\b(twice a day|\d+ times a day)\b", t):
         return {"cadence": "daily", "days": [], "rounded": True}
     if re.search(r"\bevery weekend\b", t):
         return {"cadence": "weekly", "days": ["saturday"], "rounded": True}
-    if re.search(r"\b(monthly|every month|every \w+ months)\b", t):
+    if re.search(r"\b(monthly|every month)\b", t):
         return {"cadence": "monthly", "days": [], "rounded": rounded}
     if re.search(r"\b(daily|nightly|everyday|every day|every morning|"
                  r"every evening|every night)\b", t):

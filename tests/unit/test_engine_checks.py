@@ -555,7 +555,7 @@ def test_the_real_cadences_all_survive():
                           ("every other week", "weekly"), ("every two weeks", "weekly"),
                           ("twice a week", "weekly"), ("biweekly", "weekly"),
                           ("every day", "daily"), ("every morning", "daily"),
-                          ("every weekday", "daily"), ("every month", "monthly"),
+                          ("every weekday", "weekly"), ("every month", "monthly"),
                           ("every year", "yearly")):
         got = resolve_recurrence(said)
         assert got and got["cadence"] == cadence, f"{said!r} -> {got}"
