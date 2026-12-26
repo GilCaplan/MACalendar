@@ -18,7 +18,7 @@ def mostly_named(words: set[str], title: str) -> bool:
 
     def there(w: str) -> bool:
         return any(w == t or (min(len(w), len(t)) >= 3 and (t.startswith(w) or w.startswith(t)))
-                   or (min(len(w), len(t)) >= 5 and SequenceMatcher(None, w, t).ratio() >= 0.8) for t in held)
+                   or (min(len(w), len(t)) >= 4 and SequenceMatcher(None, w, t).ratio() >= 0.8) for t in held)
     n = sum(map(there, words))
     return n > len(words) - n
 
@@ -28,3 +28,13 @@ def says(part: str, whole: str) -> bool:
     to-do "about the heater" was deleted by "trash out", 2026-12-26). A plural counts."""
     part = part.strip()
     return bool(part) and re.search(rf"(?<!\w){re.escape(part)}(?:e?s|'s|ing)?(?!\w)", whole) is not None
+
+
+_WHOM = re.compile(r"\b(?:with|for|to|from)\s+(?:(?:the|my|our|an?)\s+)*(\w{2,})")
+
+
+def for_another(said: str, title: str) -> bool:
+    """Both say who or where it is for, and they differ: "buy a gift for dana" is not
+    "Buy a birthday gift for Maya", however much of the rest is the same."""
+    mine, its = _WHOM.findall(said.lower()), _WHOM.findall(title.lower())
+    return bool(mine and its) and not any(mostly_named({w}, title) for w in mine)

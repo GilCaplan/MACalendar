@@ -19,7 +19,7 @@ from assistant.actions.todo.intent import (
     UpdateTodoIntent,
 )
 from assistant.actions.todo.tagging import auto_tags, resolve_tags
-from assistant.common.naming import mostly_named, says
+from assistant.common.naming import for_another, mostly_named, says
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 from assistant.intent.list_split import split_items
@@ -91,6 +91,8 @@ def _find_todo(db, match_title: str) -> dict | None:
     tied_titles: set = set()
 
     for todo in todos:
+        if for_another(match_title, todo["title"]):
+            continue
         title_words = _content_words(todo["title"]) - _STOP_WORDS
         overlap = len(needle_words & title_words)
 

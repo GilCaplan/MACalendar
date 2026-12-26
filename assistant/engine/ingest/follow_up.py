@@ -114,12 +114,18 @@ def _two_of_them(text: str) -> str:
     db = get_db()
     events = {_plain(t) for t in db.upcoming_event_titles(clock.today().isoformat())}
     todos = {_plain(t["title"]) for t in db.get_todos(include_completed=False)}
-    if len(names) < 2 or _plain(m["names"]) in events | todos or not all(_plain(n) in events | todos for n in names):
+    from assistant.common.naming import says
+
+    def named(n: str) -> set:
+        """The titles it names: itself, or the one it is part of ("piano" for Piano lesson)."""
+        whole = {t for t in events | todos if t == _plain(n)}
+        return whole or {t for t in events | todos if len(n) > 2 and says(_plain(n), t)}
+    if len(names) < 2 or named(m["names"]) or not all(len(named(n)) == 1 for n in names):
         return text
     lead, tail = m["lead"].strip(), m["tail"] or ""
     drops = re.search(r"(?:delete|cancel|remove)$", lead, re.I) and not tail
     # said the way each list's own reader finds a name best
-    return " and ".join(f"{lead} the {n}{tail}" if _plain(n) in events else f"{lead} {n}{' from my list' if drops else tail}" for n in names)
+    return " and ".join(f"{lead} the {n}{tail}" if named(n) <= events else f"{lead} {n}{' from my list' if drops else tail}" for n in names)
 
 
 _INTO = re.compile(r"^\s*(?:please\s+)?(?:change|turn)\s+(?P<old>[^,;?]+?)\s+(?:in)?to\s+(?P<new>[a-z][^,;?]*?)[\s.!]*$", re.I)

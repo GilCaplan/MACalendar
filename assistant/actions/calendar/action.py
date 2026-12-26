@@ -8,7 +8,7 @@ from assistant import clock as _clock  # the moment the command was SAID
 from assistant.actions import register
 from assistant.actions.base import BaseAction, BaseIntent
 from assistant.actions.calendar.intent import CalendarIntent, DeleteEventIntent, QueryScheduleIntent, UpdateEventIntent
-from assistant.common.naming import mostly_named, says
+from assistant.common.naming import for_another, mostly_named, says
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 
@@ -692,6 +692,8 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     score_words = meaningful_words or needle_words
 
     def _score(row_dict: dict) -> int:
+        if for_another(match_title, row_dict["title"]):
+            return 0
         title_words = set(re.findall(r'\w+', row_dict["title"].lower()))
         overlap = len(score_words.intersection(title_words))
         # Generic words name something only together: "the evening class" is not
@@ -740,7 +742,7 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
 
     # One shared word is not the name: "delete ear test" took off the eye test and
     # "lunch with maya" a present for Maya (2026-12-26).
-    if best_match is not None and best_score < 10 and not mostly_named(score_words, best_match["title"]):
+    if best_match is not None and best_score < 10 and not mostly_named(score_words | needle_words & {"call", "interview"}, best_match["title"]):
         return None
 
     # When the title search finds nothing but a date was given, fall back to the
