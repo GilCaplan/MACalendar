@@ -66,6 +66,8 @@ def asked(text: str, generic: frozenset | set = frozenset()) -> dict:
         from assistant.intent.amounts import minutes
         long = re.search(_LONG, low)
         return {"about": "gaps", "minutes": minutes(long[0].replace("-", " ")) if long else None}
+    if re.search(r"^(?:what|which)(?:'s|\s+is|\s+day\s+is|\s+are)?\s+(?:my\s+|the\s+)?(?:busiest\s+day|(?:day\s+)?(?:my\s+)?busiest)\b", low):
+        return {"about": "busiest"}
     if m := _DAY_EDGE.search(low):
         return {"about": "starts" if m[1].lower() in ("start", "begin") else "ends"}
     if _DATE_OF.search(low):

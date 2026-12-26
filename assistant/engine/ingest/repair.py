@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import re
 
-from assistant.engine.ingest.follow_up import name_it
+from assistant.engine.ingest.follow_up import is_follow_up, name_it
 from assistant.engine.state import EngineState
 
 logger = logging.getLogger(__name__)
@@ -155,6 +155,11 @@ _FRAME_REPAIRS = [
      lambda m: f"move {m[1]}{m[2] or m[4]} to {m[3]}"),
     (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are|will\s+be|is\s+going\s+to\s+be)\s+(at\s+\d[\d:]*(?:\s?[ap]m)?\s+(?:on\s+)?{_A_DAY})\s*[.!]?\s*$", re.I), r"add \1 \2"),
     (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+(?:now|going\s+to\s+be)\s+((?:an?|one|two|three|half|\d+)\s+(?:an?\s+)?(?:hours?|minutes?|mins?)(?:\s+and\s+a\s+half)?)\s+long\s*[.!]?\s*$", re.I), r"make \1 \2 long"),
+    # "add three things to my list: milk, bread and eggs" was one to-do of that name
+    (re.compile(r"^\s*(add|put)\s+(?:(?:some|a\s+few|these|the\s+following|two|three|four|five|six|\d)\s+)?(?:things|items|tasks|to-?\s?dos)\s+(to|on|in)\s+((?:my|the)\s+(?:[\w-]+\s+){0,2}list)\s*[:,]\s*(\S.*?)[\s.]*$", re.I), r"\1 \4 \2 \3"),
+    # "how does my week look" was answered with today's to-dos (2026-12-26)
+    (re.compile(r"^\s*(?:(?:so|and|ok(?:ay)?)[\s,]+)?(?:how(?:'s|\s+is|\s+does|\s+do)|what\s+does)\s+(?:my\s+|the\s+)?(?P<d>week|month|weekend|(?:next|this)\s+(?:week|month|weekend)|(?:sun|mon|tues|wednes|thurs|fri|satur)day|tomorrow)\s+(?:look(?:ing)?|shaping\s+up)(?:\s+like)?[\s?.!]*$", re.I),
+     lambda m: "what do I have " + (f"this {m['d']}" if m["d"].lower() in ("week", "month", "weekend") else f"on {m['d']}" if m["d"].lower().endswith("day") else m["d"])),
     # "every morning for the next month" began next month, with no end (2026-12-26)
     (re.compile(r"\b((?:every|each|daily)\b[^,.;?!]*?\bfor\s+)the\s+next\s+(week|month|year)\b", re.I), r"\1a \2"),
     (re.compile(r"\b((?:every|each)\b[^,.;?!]*?\b(?:starting|beginning|from))\s+(?:in\s+|on\s+)?(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s+(?:the\s+)?\d)", re.I), r"\1 \2 1st"),
@@ -381,11 +386,37 @@ def _the_same_one(text: str) -> str:
     return f"{second.rstrip(' .!')} and rename {m['what']}{m['rest']}"
 
 
-_BACK_THEN = re.compile(r"^(\s*(?:what|who|where|when|how|did)\b.*?\b(?:did|was|were)\b.*?\s)on\s+((?:sun|mon|tues|wednes|thurs|fri|satur)day)\s*(\?*)\s*$", re.I)
+_WHEN_ON = r"(?:to|on)\s+(?:(?:next|this|the)\s+)?[\w:.]+(?:\s+[\w:.]+){0,3}?"
+_ONE_VERB = re.compile(rf"^\s*(?:please\s+)?(?P<verb>move|push|shift|reschedule|rename|cancel|delete|remove)\s+(?P<a>(?:(?!\b(?:to|on|and)\b)[^,;?])+?\s+{_WHEN_ON}),?\s+and\s+(?P<b>(?!(?:then|also|move|push|shift|re\w+|cancel|delete|add|book|make|change|set|put|mark|it|that|call|buy|get|i|also)\b)(?:(?!\b(?:to|on|and)\b)[^,;?])+?\s+(?P<how>to|on)\s+\S[^,;?]*?)[\s.!]*$", re.I)
+
+
+def _verb_again(text: str) -> str:
+    """"Move physio to wednesday and yoga to thursday": the verb is said once. The
+    second was read as something to add (2026-12-26)."""
+    if not (m := _ONE_VERB.match(text)) or not re.search(rf"\s{m['how']}\s", m["a"], re.I):
+        return text
+    return f"{m['verb']} {m['a']} and {m['verb']} {m['b']}"
+
+
+#: "delete yesterday's dentist", "move tomorrow's gym to 5": the day is when, not the name
+_DAYS_OWN = re.compile(r"(?:(?<=\band\s)|(?<=\bthen\s)|^)(?P<ask>\s*(?:please\s+|(?:can|could)\s+you\s+)?(?:delete|cancel|remove|drop|scrap|skip|move|push|shift|reschedule|postpone|bump|change|make|extend|shorten|rename"
+                       r"|(?:when|what\s+time|where)(?:\s+is|'s)))\s+(?:my\s+)?(?P<day>(?:(?:this|next)\s+)?(?:today|tomorrow|yesterday|tonight|(?:sun|mon|tues|wednes|thurs|fri|satur)day))['\u2019]s\s+"
+                       r"(?P<what>\S.*?)(?=\s+(?:to|by|from|until|till|at|for|and|an?|one|two|three|half|\d\S*|longer|shorter|earlier|later|forward|back)\b|\s*[,.;?!]|\s*$)", re.I)
+
+
+def _whose_day(text: str) -> str:
+    def put(m):
+        day = m["day"]
+        return f"{m['ask']} the {m['what']} {'on ' if re.search('(?:sun|mon|tues|wednes|thurs|fri|satur)day$', day, re.I) else ''}{day}"
+    return _DAYS_OWN.sub(put, text)
+
+
+_BACK_THEN = re.compile(r"^(\s*(?:what|who|where|when|how|did)\b.*?\b(?:did|was|were)\b.*?\s)(?:on|last|this\s+past)\s+((?:sun|mon|tues|wednes|thurs|fri|satur)day)\s*(\?*)\s*$", re.I)
 
 
 def _back_then(text: str) -> str:
-    """"What did I do on thursday" is the thursday behind, not the one ahead."""
+    """"What did I do on thursday" is the thursday behind, not the one ahead; "last monday"
+    on a friday is four days ago, not eleven (2026-12-26)."""
     if not (m := _BACK_THEN.match(text)):
         return text
     import datetime as dt
@@ -425,7 +456,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _told_done(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))))
+    return _told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:
@@ -474,7 +505,8 @@ def is_ignorable(raw_text: str, extra_phrases: list[str] | None = None) -> bool:
     """
     if not (raw_text or "").strip():
         return True
-    return is_trivial_transcript(_peel_stop_keywords(raw_text, extra_phrases))
+    text = _peel_stop_keywords(raw_text, extra_phrases)
+    return is_trivial_transcript(text) and not is_follow_up(text)
 
 
 # ---------------------------------------------------------------------------
@@ -535,7 +567,7 @@ def run(state: EngineState, cfg) -> EngineState:
     # the damage is INSIDE a fixed phrase the routing depends on, not around
     # it. Runs after the stutter collapse so "remind me me to" is already one
     # "me" by the time the frame is matched.
-    text = repair_command_frames(text)
+    text = name_it(repair_command_frames(text))
 
     if not bare or is_trivial_transcript(text):
         state.ignored = True
@@ -547,7 +579,6 @@ def run(state: EngineState, cfg) -> EngineState:
         return state
 
     text, vocab_fixes = apply_vocab(text, source=state.source)
-    text = name_it(text)
     state.text = text
     state.corrections = [c.to_dict() for c in vocab_fixes]
 

@@ -103,6 +103,11 @@ is never the one changed. A sentence it does not know keeps its "it", and
 validate says what is out of reach instead of filing it as a new to-do. With
 nothing touched lately no sentence changes, so no board row does.
 
+"Them" and "both" are every row the last command touched (`context.group`), "same
+time on thursday" is the event again on that day, "also eggs" goes on with an add
+and "and tuesday?" with a question. "Delete eye test and yoga" becomes two requests
+only when both names are on the calendar or a list and the whole is not.
+
 The vocabulary is hand-curated and lives outside the repo in
 `~/.assistant_tools/`. Writing junk into it quietly degrades the assistant, so
 any script exercising this stage must set `MACALENDAR_VOCAB` to a scratch path.

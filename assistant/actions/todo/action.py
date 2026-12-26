@@ -19,6 +19,7 @@ from assistant.actions.todo.intent import (
     UpdateTodoIntent,
 )
 from assistant.actions.todo.tagging import auto_tags, resolve_tags
+from assistant.common.naming import mostly_named
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 from assistant.intent.list_split import split_items
@@ -65,10 +66,8 @@ def _find_todo(db, match_title: str) -> dict | None:
             return db.get_todo(context_memory.last_todo_id)
         return None
 
-    if context_memory.meant and context_memory.meant[0] == "todo":
-        row = db.get_todo(context_memory.meant[1])
-        if context_memory.is_meant("todo", row, match_title):
-            return row
+    if row := context_memory.meant_row("todo", match_title, db.get_todo):
+        return row
 
     raw_needle_words = _content_words(match_title)
     needle_words = raw_needle_words - _STOP_WORDS
@@ -112,6 +111,8 @@ def _find_todo(db, match_title: str) -> dict | None:
     # 'water the garden' match equally — and the plants were deleted. Refusing
     # ("I couldn't find") is the rule for anything that deletes or edits.
     if best_score > 0 and len(tied_titles) > 1:
+        return None
+    if best_match and best_score < 10 and not mostly_named(needle_words, best_match["title"]):
         return None
     return best_match if best_score > 0 else None
 

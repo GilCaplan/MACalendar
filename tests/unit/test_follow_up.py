@@ -22,6 +22,10 @@ from assistant.engine.ingest.follow_up import _reworded, name_it
     ("delete the last thing I added", "delete eye test"),
     ("cancel that", "delete eye test"),
     ("reschedule that appointment to friday at 5 pm", "reschedule eye test to friday at 5 pm"),
+    ("no, 5", "move eye test to 5"),
+    ("when is it?", "when is eye test"),
+    ("how long is it", "how long is eye test"),
+    ("call it eye exam", "rename eye test to eye exam"),
     ("delete this", None),                                                # it may be the one on the screen
     ("delete that, the one from today", None),
     ("move that standup to 5", None),                                     # it has its own name
@@ -54,10 +58,10 @@ def last(monkeypatch):
 
 
 def test_only_a_plain_name_said_lately(last, monkeypatch):
-    assert name_it("make it 5") == "make it 5" and last.meant is None     # nothing before it
+    assert name_it("make it 5") == "make it 5" and last.meant == ()       # nothing before it
     last.update_event(7, "eye test", "2026-12-29")
-    assert name_it("make it 5") == "move eye test to 5" and last.meant == ("event", 7)
-    assert name_it("lunch at 5") == "lunch at 5" and last.meant is None   # the next command means nobody
+    assert name_it("make it 5") == "move eye test to 5" and last.meant == (("event", 7),)
+    assert name_it("lunch at 5") == "lunch at 5" and last.meant == ()     # the next command means nobody
     last.update_event(8, "lunch and coffee", "2026-12-29")
     assert name_it("make it 5") == "make it 5"
     last.update_event(9, "eye test", "2026-12-29")
@@ -106,3 +110,71 @@ def test_a_to_do_is_changed_and_done(say, fresh_calendar):
     say("mark it as done")
     (todo,) = fresh_calendar.get_todos(include_completed=True)
     assert todo["priority"] == "high" and todo["completed"]
+
+
+def test_another_day_moves_it_and_makes_no_second_one(say, fresh_calendar):
+    say("add haircut on wednesday at 5")
+    for said, now in (("actually make it tuesday", ("2026-12-29", "17:00")), ("make it thursday at 3", ("2026-12-31", "15:00")), ("no, make it 6", ("2026-12-31", "18:00"))):
+        say(said)
+        assert _at(fresh_calendar, "haircut") == [now]
+
+
+def test_the_same_again_and_one_more(say, fresh_calendar):
+    say("add yoga on sunday at 9")
+    say("and on tuesday")                                                 # did nothing
+    say("same time on thursday")                                          # an event called "same time"
+    say("do the same next week")
+    assert _at(fresh_calendar, "yoga") == [("2026-12-27", "09:00"), ("2026-12-29", "09:00"), ("2026-12-31", "09:00"), ("2027-01-07", "09:00")]
+    say("add milk to my list")
+    say("and bread")
+    say("also eggs")
+    say("mark it as done")
+    assert {t["title"]: t["completed"] for t in fresh_calendar.get_todos(include_completed=True)} == {"milk": 0, "bread": 0, "eggs": 1}
+
+
+def test_a_question_goes_on_to_the_next_day(say, fresh_calendar):
+    say("add yoga on tuesday at 9")
+    say("what do I have on monday")
+    assert "yoga" in say("and tuesday?")
+    assert _at(fresh_calendar, "yoga") == [("2026-12-29", "09:00")]
+    assert say("and bread") == ""                                         # no list was being added to
+
+
+def test_both_of_them(say, fresh_calendar):
+    say("add milk and eggs to my list")
+    say("mark them as done")
+    assert all(t["completed"] for t in fresh_calendar.get_todos(include_completed=True))
+    say("delete both")
+    assert not fresh_calendar.get_todos(include_completed=True)
+
+
+def test_two_names_are_two_things(say, fresh_calendar):
+    """The second was left where it was, and nobody said so."""
+    for said in ("add eye test on sunday at 3", "add yoga on monday at 6"):
+        say(said)
+    say("move eye test and yoga to wednesday")
+    assert _at(fresh_calendar, "eye test") + _at(fresh_calendar, "yoga") == [("2026-12-30", "15:00"), ("2026-12-30", "18:00")]
+    say("delete eye test and yoga")
+    assert not fresh_calendar.search_events("eye test") and not fresh_calendar.search_events("yoga")
+    say("add milk and cookies party on sunday at 4")
+    before = len(fresh_calendar.search_events("cookies"))
+    say("add milk to my list")
+    assert name_it("delete milk and cookies party") == "delete milk and cookies party" and before
+
+
+@pytest.mark.parametrize("said, eye, yoga", [
+    ("move eye test to 5 and move yoga to 8", ("2026-12-27", "17:00"), ("2026-12-28", "20:00")),          # both at 5
+    ("move eye test to 5 and move yoga to wednesday", ("2026-12-27", "17:00"), ("2026-12-30", "18:00")),  # an event called "wednesday"
+    ("push eye test back an hour and move yoga to 8", ("2026-12-27", "16:00"), ("2026-12-28", "20:00"))])
+def test_each_change_has_its_own_words(say, fresh_calendar, said, eye, yoga):
+    say("add eye test on sunday at 3")
+    say("add yoga on monday at 6pm")
+    say(said)
+    assert (_at(fresh_calendar, "eye test"), _at(fresh_calendar, "yoga")) == ([eye], [yoga])
+
+
+def test_two_new_names(say, fresh_calendar):
+    say("add eye test on sunday at 3")
+    say("add yoga on monday at 6pm")
+    say("rename eye test to eye exam and rename yoga to pilates")
+    assert {e["title"] for e in fresh_calendar.search_events("e")} >= {"eye exam"} and fresh_calendar.search_events("pilates")
