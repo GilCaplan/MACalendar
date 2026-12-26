@@ -94,6 +94,7 @@ _ASKS = (r"(?:is|was|has|are|if|why|when|what|who|which|did|does|do|can|could|wi
 _AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)"
 from assistant.intent.amounts import AMOUNT as _AMOUNT
 
+
 def _in_digits(part: str | None, side: str | None, hour: str) -> str:
     """"quarter", "to", "nine" is 8:45."""
     words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
