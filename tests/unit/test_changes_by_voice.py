@@ -479,3 +479,15 @@ def test_a_name_holds_no_hours(say, fresh_calendar, words, title, at):
 def test_the_list_is_not_in_the_name_beside_another_ask(tasks, fresh_calendar):
     tasks("add milk to my shopping list and call the plumber tomorrow")
     assert {"milk", "call the plumber"} <= {t["title"] for t in fresh_calendar.get_todos()}
+
+
+def test_the_first_and_the_last_of_a_day_are_found_by_their_place(say, fresh_calendar):
+    say("add yoga on december 29 at 8am")
+    say("add dinner on december 30 at 7pm")
+    say("move my last event on tuesday to 9pm")                 # took the one touched before it, to that day
+    assert _at(fresh_calendar, "piano") == [("2026-12-29", "21:00", "22:00")] and _at(fresh_calendar, "dinner")[0][0] == "2026-12-30"
+    say("push yoga tuesday by an hour")
+    assert _at(fresh_calendar, "yoga")[0][:2] == ("2026-12-29", "09:00")
+    assert "yoga" in say("cancel my next meeting") and _at(fresh_calendar, "yoga")          # named: nothing says it is a meeting
+    say("delete my first event on tuesday")
+    assert not _at(fresh_calendar, "yoga") and _at(fresh_calendar, "piano")
