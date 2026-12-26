@@ -147,6 +147,13 @@ _FRAME_REPAIRS = [
     # "a meeting at 10, another one at 12": another what
     (re.compile(r"\b(an?)\s+((?!lot\b|few\b|bit\b)[a-z]+(?:\s+[a-z]+)?)(\s+(?:at|from)\s+[^,.;?!]{1,24}?)(\s*,?\s+(?:and\s+)?(?:then\s+)?)another(?:\s+one)?(?=\s+(?:at|from|on)\s)", re.I), r"\1 \2\3\4\1 \2"),
     (re.compile(r"\b(and|then)\s+drop\s+(them|it|him|her)\s+(?:off\s+)?at\s+(?!\d)(?=\S)", re.I), r"\1 take \2 to "),
+    # "piano is going to be at 5 instead of 4 on sunday" renamed the lunch: a change told
+    # as news again, with the day after it (2026-12-26).
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)(\s+on\s+\S+day)?\s+(?:is|are|will\s+be)\s+(?:now\s+|going\s+to\s+be\s+|now\s+going\s+to\s+be\s+)?(?:at\s+)?"
+                rf"(\d[\d:]*(?:\s?[ap]m)?),?\s+(?:instead\s+of|rather\s+than|not)\s+(?:at\s+)?\d[\d:]*(?:\s?[ap]m)?(\s+(?:on\s+)?{_A_DAY})\s*[.!]?\s*$", re.I),
+     lambda m: f"move {m[1]}{m[2] or m[4]} to {m[3]}"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are|will\s+be|is\s+going\s+to\s+be)\s+(at\s+\d[\d:]*(?:\s?[ap]m)?\s+(?:on\s+)?{_A_DAY})\s*[.!]?\s*$", re.I), r"add \1 \2"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+(?:now|going\s+to\s+be)\s+((?:an?|one|two|three|half|\d+)\s+(?:an?\s+)?(?:hours?|minutes?|mins?)(?:\s+and\s+a\s+half)?)\s+long\s*[.!]?\s*$", re.I), r"make \1 \2 long"),
     # News of somebody coming, or of something due, is asking to have it down.
     (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are)\s+(coming|visiting|arriving)\s+(?:over\s+|round\s+)?(?=.*\b{_A_DAY}\b)", re.I), r"add \1 \2 "),
     (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+due\s+((?:on\s+|by\s+)?(?:{_A_DAY}|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+[a-z]+)?|[a-z]{{3,9}}\s+\d{{1,2}}(?:st|nd|rd|th)?))\s*[.!]?\s*$", re.I), r"add \1 to my to-do list due \2"),
@@ -215,6 +222,11 @@ _BLOCKED = re.compile(r"^\s*(?:please\s+)?(?:block|keep)\s+(?:(?:off|out)\s+)?(?
 def _told_done(text: str) -> str:
     """"I watered the plants", "the report is done": the to-do of that name is ticked.
     Each added one called that (2026-12-26)."""
+    both = re.split(r"\s+and\s+(?:(?:i|we)\s+)?", text.strip())
+    if len(both) == 2 and re.match(r"(?:i|we)\b", both[0], re.I):       # "I bought the milk and watered the plants"
+        done = [_told_done(both[0]), _told_done(f"I {both[1]}")]
+        if done[0] != both[0] and done[1] != f"I {both[1]}":
+            return " and ".join(done)
     if m := _IS_DONE.match(text):
         return "mark " + re.sub(r"^(?:the|my)\s+", "", m["what"], flags=re.I) + " as done"
     if not (m := _I_DID.match(text)) or re.search(r"\b(?:and|but|because|so|to|yesterday|[a-z]+day|tomorrow|tonight|next|at\s+\d)\b", m["what"], re.I):
@@ -349,6 +361,38 @@ def _weeks_on(text: str) -> str:
     return _WEEKS_ON.sub(day, text)
 
 
+_TWO_CHANGES = re.compile(r"^\s*(?:please\s+)?(?P<verb>move|reschedule|push|shift|bump|rename|change|make)\s+(?P<what>(?:the\s+|my\s+)?(?!(?:it|this|that|them)\b)\S+(?:\s+\S+){0,3}?)"
+                          r"(?=\s+(?:to|by|from|on|at)\b)(?P<rest>[^,;?]*?),?\s+and\s+(?P<next>(?:move|push|shift|rename|make|change|set|extend|shorten|reschedule)\s+)it\b", re.I)
+
+
+def _the_same_one(text: str) -> str:
+    """"Rename piano to violin and move it to 5": it is the piano. It was the event
+    of the command before, which moved too (2026-12-26). The new name comes last, so
+    both are found by the name it has."""
+    if not (m := _TWO_CHANGES.match(text)):
+        return text
+    second = m["next"] + m["what"] + text[m.end():]
+    if m["verb"].lower() != "rename":
+        return text[:m.start("next")] + second
+    return f"{second.rstrip(' .!')} and rename {m['what']}{m['rest']}"
+
+
+_BACK_THEN = re.compile(r"^(\s*(?:what|who|where|when|how|did)\b.*?\b(?:did|was|were)\b.*?\s)on\s+((?:sun|mon|tues|wednes|thurs|fri|satur)day)\s*(\?*)\s*$", re.I)
+
+
+def _back_then(text: str) -> str:
+    """"What did I do on thursday" is the thursday behind, not the one ahead."""
+    if not (m := _BACK_THEN.match(text)):
+        return text
+    import datetime as dt
+
+    from assistant import clock
+    names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+    today = clock.today()
+    day = today - dt.timedelta(days=(today.weekday() - names.index(m[2].lower())) % 7 or 7)
+    return f"{m[1]}on {day:%B} {day.day}, {day.year}{m[3]}"
+
+
 def _that_day(text: str) -> str:
     """"Book the dentist sunday at 9 and tell me what else I have that day": sunday,
     the one day said before it. It was read as today (2026-12-26)."""
@@ -377,7 +421,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _told_done(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))
+    return _told_done(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

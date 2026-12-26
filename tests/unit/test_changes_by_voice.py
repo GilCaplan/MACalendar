@@ -573,3 +573,14 @@ def test_as_soon_as_possible_is_not_midnight(say, fresh_calendar):
     assert _at(fresh_calendar, "call mom") != [("2026-12-26", "00:00", "01:00")]
     say("urgent care visit on sunday at 3")
     assert _at(fresh_calendar, "urgent care visit") == [("2026-12-27", "15:00", "16:00")]
+
+
+def test_nobody_elses_event_is_changed(say, fresh_calendar):
+    say("lunch on sunday at 12")
+    say("piano on sunday at 4")
+    say("rename piano to violin and move it to 5")
+    assert _at(fresh_calendar, "lunch") == [("2026-12-27", "12:00", "13:00")] and _at(fresh_calendar, "violin") == [("2026-12-27", "17:00", "18:00")]
+    say("violin is going to be at 6 instead of 5 on sunday")
+    assert _at(fresh_calendar, "lunch") == [("2026-12-27", "12:00", "13:00")] and _at(fresh_calendar, "violin") == [("2026-12-27", "18:00", "19:00")]
+    assert "one event at a time" in say("push everything on sunday back by an hour")
+    assert "it stays on your calendar" in say("I can't make it to lunch on sunday") and _at(fresh_calendar, "lunch")

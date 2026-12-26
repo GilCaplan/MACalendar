@@ -645,6 +645,8 @@ _PLEASE = r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*"
 _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
     (r"(?:swap|switch)\s+(?:around\s+)?\S.*?\s(?:and|with)\s+\S", "I can't swap two events. Say when each one should be"),
     (r"(?:undo|revert|take)\s+(?:that|it|this|the\s+last\b.*)(?:\s+back)?\s*[.!?]*$", "I can't undo by voice. Use Revert on that command"),
+    (r"(?:move|push|shift|reschedule|postpone|bump)\s+(?:everything|(?:all|both)\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?))\b(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)",
+     "I move one event at a time. Say which one"),
     (r"stop\s+repeating\s+\S", "Say \"delete the … series\" and I'll take off every one from today on"),
     (r"(?:delete|cancel|clear|remove|erase|wipe)\s+(?:everything\b|all\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?|plans)\b(?!\s+(?:with|about|for|called)\b)|my\s+(?:(?:whole|entire)\s+)?(?:schedule|calendar|day|week|morning|afternoon|evening)\b(?!\s+(?:event|entry|item|meeting|appointment|call|class)\b))"
      r"(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)", "I delete one event at a time. Say which one")))
@@ -652,6 +654,8 @@ _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
 
 #: the same for something new: a to-do called "timer", or one due the day before today
 _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
+    (r"(?:i|we)\s+(?:can['\u2019]?t|cannot|won['\u2019]?t\s+be\s+able\s+to|can\s+not)\s+(?:make\s+it\s+to|make|come\s+to|go\s+to|attend)\s+\S(?!.*\b(?:take|cancel|delete|remove|move|reschedule|push)\b)",
+     "it stays on your calendar. Say \"cancel\" and its name to take it off"),
     (r"(?:set|start)\s+(?:a|an|the)\s+(?:\S+\s+){0,3}?timer\b(?:\s+(?:for|of)\s+[^,.;]*)?[.!]?\s*$", "I can't start a timer by voice. Use MACTimer"),
     (r"remind\s+me\s+(?:(?:the|a|an|one|two|three|four|\d+)\s+)?(?:hours?|days?|nights?|evening|morning|weeks?)\s+before\s+(?:the|my|our)\s+\S.*?\s+to\s+\S",
      "I can't count back from an event yet. Say the day to remind you")))
