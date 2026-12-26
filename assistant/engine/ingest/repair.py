@@ -162,7 +162,7 @@ _FRAME_REPAIRS = [
      lambda m: f"from {m[1]} to {m[2]}" if re.search(r"\b(?:afternoon|evening|night|tonight)\b", m.string, re.I) else f"from {m[1]} am to {int(m[2].split(':')[0]):02d}:{m[2].split(':')[1]}" + (" am" if int(m[2].split(':')[0]) < 12 else "")),
     # the arrival is the end: "flight at 6:40am landing 11:05" ended after an hour (2026-12-26)
     (re.compile(r"\b(?:at\s+|from\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I), r"from \1 to \2"),
-    (re.compile(r"^\s*(train|bus|ferry|flight)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
+    (re.compile(r"^\s*(train|bus|ferry|flight)\s+to\s+(?=\S.*\bfrom\s+\d\S*(?:\s[ap]m)?\s+to\s+\d)", re.I), r"add \1 to "),
     # "i'm away january 24 until the 28th"
     (re.compile(rf"^\s*(?:i\s*['\u2019]?m|i\s+am|we\s*['\u2019]?re|we\s+are)\s+(?:going\s+to\s+be\s+)?(?:on\s+)?(away|abroad|vacation|holiday|out\s+of\s+(?:the\s+)?office)\s+(?=\S.*(?:\d|{_A_DAY}))", re.I), r"add \1 "),
     # "reading" and "walk" begin a question or a command, and were no name for anything
