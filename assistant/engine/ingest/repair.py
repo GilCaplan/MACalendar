@@ -103,11 +103,11 @@ def _two_days() -> str:
     return " and ".join(f"{clock.today() + timedelta(days=n):%A}".lower() for n in (1, 2))
 
 
-def _both_ends(name: str, start: str, end: str) -> str:
+def _both_ends(name: str, start: str, end: str, day: str = "") -> str:
     """A bare end is after its start: 9 to 11 in the morning, 4 to 6 in the afternoon."""
     if end.isdigit() and int(end) < 13:
         end += "am" if re.fullmatch(r"\d+(?::\d\d)?(?:\s?am)?", start, re.I) and 8 <= int(re.match(r"\d+", start)[0]) < int(end) < 12 else "pm"
-    return f"move {name} to {start} and extend {name} until {end}"
+    return f"move {name} to {day}{start} and extend {name} until {end}"
 
 
 def _in_digits(part: str | None, side: str | None, hour: str) -> str:
@@ -291,6 +291,8 @@ _FRAME_REPAIRS = [
     # both ends said: only the first was kept, and "start at 4 and end at 6" booked an event called "end"
     (re.compile(rf"^\s*(?:please\s+)?(?:make|have|let)\s+((?:the|my)\s+[^,;:.?!]+?)\s+(?:start|begin)\s+at\s+({_DIGIT_HOUR})\s+and\s+(?:end|finish)\s+at\s+({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
     (re.compile(rf"^\s*(?:please\s+)?(?:move|change|shift|reschedule)\s+(?!(?:it|this|that|them)\b)([^,;:.?!]+?)\s+to\s+(?:from\s+)?({_DIGIT_HOUR})\s*(?:to|until|till|-)\s*({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
+    (re.compile(rf"^\s*(?:please\s+)?(?:move|change|shift|reschedule)\s+(?!(?:it|this|that|them)\b)([^,;:.?!]+?)\s+to\s+((?:on\s+)?{_A_DAY}(?:\s+\d{{4}}-\d\d-\d\d)?\s+at)\s+({_DIGIT_HOUR})\s+(?:and\s+(?:end|finish)\s+at|to|until|till)\s+({_DIGIT_HOUR})[\s.!]*$", re.I),
+     lambda m: _both_ends(m[1], m[3], m[4], f"{m[2]} ")),
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+should\s+(?:be|last|take)\s+({_AMOUNT})(?:\s+long)?[\s.!]*$", re.I), r"make \1 \2 long"),
     (re.compile(r"\btomorrow\s+and\s+(?:the\s+day\s+after(?:\s+tomorrow)?|the\s+(?:next|following)\s+day)\b", re.I), lambda m: _two_days()),
     # "physio is at 4 now" booked "physio is" (2026-12-26)

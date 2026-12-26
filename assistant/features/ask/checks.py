@@ -25,9 +25,11 @@ CLAIM = re.compile(r"\bI(?:'ve|\u2019ve| have)?\s+(?:just\s+|already\s+)?(?:prop
                     r"scheduled|rescheduled|created|deleted|cancell?ed|removed|changed|updated)\b", re.I)
 CLAIMED = ("You said a change was offered, but you did not call propose, so there is nothing to confirm. "
             "If they asked for a change, call propose now. If they did not, answer again without saying so.")
+#: "Reply to Noa by Monday": "I'll let you know by Monday", which it will not
+PROMISE = re.compile(r"\bI(?:'ll|\u2019ll| will) (?:let you know|remind you|get back to you)\b[^.!\n]*[.!]?", re.I)
 #: no claim after "I'm allergic to nuts", but one after "we're not doing the planning"
 NOTED = re.compile(r"\bI(?:'ve|\u2019ve| have|'ll|\u2019ll| will)?\s+(?:just\s+)?(?:noted?|made a note|taken note|make a note|mark(?:ed)?)\b", re.I)
-OFF = ("(They are calling something off. If it is in their data, call propose with \"cancel\" and its name. "
+OFF = ("(They are calling something off. If it is in their data, call propose with \"cancel\" and its name, and \"series\" after it if they said series. "
        "If it is not there, say you find nothing by that name.)")
 ANOTHER = ("Not offered: that is not the thing they named. If nothing in the data has the name they said, tell them you can't "
            "find it, naming it as they did, and call propose for nothing else.")

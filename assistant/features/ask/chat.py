@@ -508,7 +508,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
             and not (_words.named_to_go(asked_change) and _checks.NOT_THERE.search(text)):
         proposals.append(asked_change := _checks.command(asked_change))             # they asked for it and the model only said so (T35 lab)
         doing.step("Offering a change", "look", f"For you to confirm: {asked_change}")
-        text = text.replace("\n\n" + _checks.NOT_OFFERED, "")
+        text = _checks.PROMISE.sub("", text.replace("\n\n" + _checks.NOT_OFFERED, "")).strip()
     if proposals:
         text = _checks.only_offered(text) or "I've offered the change you asked for. Nothing is done until you confirm it."
     into = _tongue.into(cfg, s, asked, model, call)

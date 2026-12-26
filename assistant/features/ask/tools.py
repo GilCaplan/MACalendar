@@ -1051,6 +1051,9 @@ def _free_parts(db, tabs: dict, question: str, today) -> list[str]:
             + (", ".join(f"{d:%A} {d}" for d in free[:6]) or f"none until {end}") + "."]
 
 
+NO_PLACE = re.compile(r"\b(?:without|missing|no|lack\w*|doesn't have|don't have)\s+(?:an?\s+|any\s+)?(?:place|location|address)\b", re.I)
+
+
 def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
     """What a question is about, said again beside it: with the rows further up
     only, a small model said it had no candle lighting times and "you trained
@@ -1058,6 +1061,10 @@ def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
     out: list[str] = _free_parts(db, tabs, question, today)
     if tabs.get("calendar", True):
         out += at_the_time(db, question, today)
+        if NO_PLACE.search(question):                    # what is not there is in no row: it said every event had one
+            start, end = days_in(question, today) or (today, today + _dt.timedelta(days=14))
+            out += _rows_said(f"Events with no place written, {days_said(start, end)}",
+                              [r for r in _event_rows(db, start, end, "") if not r.get("location")], lambda r: f"{r['title']}, {r['day']} {r['date']}")
     for a in ALSO:
         if not _asks_about(db, a, question):
             continue
