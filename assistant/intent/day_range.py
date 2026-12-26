@@ -8,7 +8,7 @@ import datetime as dt
 import re
 from typing import NamedTuple
 
-from assistant.common.wordlists import MONTHS, WEEKDAYS
+from assistant.common.wordlists import MONTH_INDEX, MONTHS, WEEKDAYS
 
 _MONTH, _DAY = "|".join(MONTHS), "|".join(WEEKDAYS)
 _END = (rf"(?:(?:{_DAY}),?\s+)?(?:({_MONTH})\s+)?(?:the\s+)?(?<![\d:/])(\d{{1,2}})(st|nd|rd|th)?"
@@ -144,12 +144,49 @@ def weekend(today: dt.date) -> tuple[dt.date, dt.date]:
     return friday, friday + dt.timedelta(days=1)
 
 
+_WEEK_OF = re.compile(rf"\bweek\s+of\s+(?:the\s+)?({_DATE}|\d{{1,2}}(?:st|nd|rd|th))\b")
+_WHICH_WEEK = re.compile(rf"\b(first|second|third|fourth|last)\s+week\s+(?:of|in)\s+({_MONTH}|(?:this|next|the)\s+month)\b")
+_A_MONTH = re.compile(rf"\b(?:in|for|during|throughout)\s+(?:all\s+of\s+)?({_MONTH})\b(?!\s+(?:the\s+)?\d)")
+
+
+def _in_a_month(low: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
+    """"The week of january 10", "the last week of january", "in january": all three were
+    answered with this week, or not at all (2026-12-26)."""
+    if m := _WEEK_OF.search(low):
+        from assistant.actions.calendar.action import _week_start
+        from assistant.config import load_config
+        from assistant.engine.decompose_validate.resolve import resolve_date
+        if not (day := resolve_date(m[1] if re.search(_MONTH, m[1]) else f"the {m[1].removeprefix('the ')}", today)):
+            return None
+        first = _week_start(dt.date.fromisoformat(day), load_config())
+        return first, first + dt.timedelta(days=6)
+    if not (m := _WHICH_WEEK.search(low) or _A_MONTH.search(low)):
+        return None
+    name = m.groups()[-1]
+    if month := MONTH_INDEX.get(name):
+        year = today.year + (month < today.month)
+        if re.search(r"\b(?:did|was|were)\b", low):
+            year = today.year - (month > today.month)
+        first = dt.date(year, month, 1)
+    else:
+        first = today.replace(day=1)
+        if name.startswith("next"):
+            first = (first + dt.timedelta(days=32)).replace(day=1)
+    last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
+    if m.re is _A_MONTH:
+        return first, last
+    n = ("first", "second", "third", "fourth", "last").index(m[1])
+    return (last - dt.timedelta(days=6), last) if n == 4 else (first + dt.timedelta(days=7 * n), first + dt.timedelta(days=7 * n + 6))
+
+
 def asked(text: str, today: dt.date) -> dict:
     """The days a schedule QUESTION covers when they are more than one, as the
     intent's own fields; {} for a single day, which is read like any other date."""
     if days := ahead(text, today, asked=True):
         return {"scope": "today", "date": days.first.isoformat(), "last": days.last.isoformat()}
     low = text.lower()
+    if got := _in_a_month(low, today):
+        return {"scope": "today", "date": got[0].isoformat(), "last": got[1].isoformat()}
     if len(named := listed(low)) > 1:                   # "what's on saturday and sunday"
         from assistant.engine.decompose_validate.resolve import resolve_date
         days = sorted(filter(None, (resolve_date(d, today) for d in named)))
