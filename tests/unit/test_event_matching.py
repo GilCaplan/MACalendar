@@ -174,3 +174,10 @@ def test_start_time_match_boosts_over_title_only_overlap(db):
         db, match_title="meeting", match_date="2026-04-14", match_start_time="13:00"
     )
     assert result["title"] == "Quick sync"
+
+
+def test_with_is_no_part_of_the_name():
+    """"Lunch with dana got cancelled" took off the lunch with Priya (2026-12-26)."""
+    from assistant.common.naming import mostly_named
+    assert not mostly_named({"lunch", "with", "dana"}, "Lunch with Priya Raman")
+    assert mostly_named({"lunch", "with", "priya"}, "Lunch with Priya Raman")

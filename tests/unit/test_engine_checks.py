@@ -395,6 +395,23 @@ def test_a_second_reading_makes_up_no_place_and_no_length(monkeypatch):
         assert (intent.location, intent.end_time) == (place, end)
 
 
+@pytest.mark.parametrize("text, kept", [
+    ("move the standup from monday to tuesday", None),       # went to 10:00 too
+    ("move the standup to tuesday at 10", "10:00"), ("move the standup to tuesday morning", "10:00")])
+def test_a_move_to_a_day_keeps_its_hour(text, kept):
+    item, _ = _mutate(text, new_start_time="10:00", new_end_time=None)
+    assert item.intent.new_start_time == kept
+
+
+def test_last_week_is_the_week_before():
+    from assistant.intent.day_range import asked
+    friday = dt.date(2026, 12, 25)
+    got = asked("what did i have last week", friday)
+    assert (dt.date.fromisoformat(got["last"]) - dt.date.fromisoformat(got["date"])).days == 6 and got["last"] < "2026-12-21"
+    assert asked("what was on last month", friday) == {"scope": "today", "date": "2026-11-01", "last": "2026-11-30"}
+    assert asked("what's on last weekend", friday)["date"] == "2026-12-18"
+
+
 def test_a_question_word_opener_counts_even_without_the_mark():
     """Speech has no punctuation — Whisper drops the question mark constantly."""
     item, _ = _mutate("is my dentist appointment still on")

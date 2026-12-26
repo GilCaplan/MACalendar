@@ -103,6 +103,11 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*remind\s+me\s+((?:on\s+(?:my|the)\s+way\s+(?:home|to\s+work|back)|when\s+i(?:'m|\s+am|\s+get)\s+(?:home|to\s+work|back|at\s+work)))\s*,?\s+to\s+(\S.*?)[\s.!]*$", re.I), r"remind me to \2 \1"),
     # "delete physio and delete yoga": one verb for both, as "delete physio and yoga" is read
     (re.compile(r"^(\s*(?:please\s+)?(delete|cancel|remove)\s+(?!.*\b(?:day|today|tonight|tomorrow|week|\w+day|list|from|at|on)\b)\S+(?:\s+\S+){0,3}?)\s*,?\s+and\s+(?:then\s+)?\2\s+(?=\S+(?:\s+\S+){0,3}[\s.!]*$)", re.I), r"\1 and "),
+    # work still to do, with what comes after it: "finish the slides and send them to tomas" ticked another to-do
+    (re.compile(r"^\s*(?:please\s+)?(finish|complete)\s+((?:the|my)\s+\S.*?\s+(?:and|then)\s+(?:then\s+)?[a-z]+\s+(?:it|them)\b)", re.I), r"remind me to \1 \2"),
+    (re.compile(rf"^\s*is\s+((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)\s+free[\s?.!]*$", re.I),
+     lambda m: "am i free " + (m[1] if re.match(r"on\b|to", m[1], re.I) else f"on {m[1]}")),
+    (re.compile(r"\b(this\s+week|today|tomorrow)\s+only(?=[\s.!]*$)", re.I), r"\1"),
     # "longer by 15 minutes" made it 15 minutes long
     (re.compile(rf"^(\s*(?:please\s+)?make\s+\S.*?)\s+(longer|shorter)\s+by\s+({_AMOUNT})", re.I), r"\1 \3 \2"),
     # "a weekly call with tomas on wednesdays" was a series called "tomas"

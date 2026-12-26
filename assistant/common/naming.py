@@ -5,7 +5,9 @@ import re
 from difflib import SequenceMatcher
 
 #: these say what kind of thing it is, not which one ("the wash the car task")
-_KINDS = {"task", "tasks", "todo", "event", "appointment", "reminder", "entry"}
+_KINDS = {"task", "tasks", "todo", "event", "appointment", "reminder", "entry",
+          # and these join a name: "lunch with dana" is not "Lunch with Priya" (it was cancelled, 2026-12-26)
+          "with", "and", "about", "from", "the", "for", "to", "at", "of", "in", "on", "my", "a"}
 
 
 def mostly_named(words: set[str], title: str) -> bool:

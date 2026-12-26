@@ -170,6 +170,11 @@ def test_how_long_a_series_runs(said, read):
     ("add a weekly call with tomas on wednesdays at 11am", "add a call with tomas every wednesday at 11am"),
     ("cancel the weekly update on monday", "cancel the weekly update on monday"),
     ("a weekly run on mondays and fridays", "a weekly run on mondays and fridays"),
+    ("finish the slides and send them to tomas", "remind me to finish the slides and send them to tomas"),   # ticked another to-do
+    ("finish the slides", "finish the slides"),
+    ("is tuesday free", "am i free on tuesday"),                                                  # an event called "Free"
+    ("is tomorrow evening free?", "am i free tomorrow evening"),
+    ("is the tuesday class free", "is the tuesday class free"),
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read

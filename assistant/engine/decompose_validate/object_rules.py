@@ -631,6 +631,11 @@ _PART_OF_IT = re.compile(
     r"|january|february|march|april|may|june|july|august|september|october|november|december|\d+(?:st|nd|rd|th))\b", re.I)
 
 
+#: anything that could say an hour, or how far to move one
+_AN_HOUR_SAID = re.compile(r"\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|quarter|noon|midday|midnight|morning|afternoon|evening|night|tonight|now"
+                           r"|hours?|minutes?|mins?|earlier|later|before|after|same\s+time|breakfast|brunch|lunch|dinner|supper|shabbat|sunset|sunrise|when|until|till)\b", re.I)
+
+
 def _to_seven_or_eight(text: str) -> bool:
     from assistant.engine.decompose_validate.resolve import _EVENING, _MORNING
     return bool(re.search(r"\b(?:to|at)\s+(?:0?[78](?::\d\d)?|seven|eight)\b(?!\s*[ap]\.?m\b|\s*(?:minutes|hours|people)|[:/]\d)", text, re.I)
@@ -683,6 +688,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
+    (r"(?:set|change|make|move|put)\s+(?:the|my)\s+\S.*?\s+(?:reminder|alert)\s+(?:to|for|at)\s+(?:an?|one|two|three|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\b", "I can't set an event's reminder by voice. Open the event to set it"),
     (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
     (r"set\s+(?:me\s+)?(?:an?|the|my)\s+alarm\s+(?:for|at)\s+(?:\d|noon|midnight|half|quarter)", "I can't set an alarm. Say \"remind me at\", the hour and what for"),
     (r"(?!remind\b)\S.*\s(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s+or\s+(?:on\s+)?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*[.!]?\s*$", "I need one day. Say which"),
@@ -743,6 +749,10 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
         if _rule_only_when_told(state, item, action, len(pairs) == 1):
             continue
         _rule_the_whole_series(state, item, action, intent, len(pairs) == 1)
+        if action == "update_event" and getattr(intent, "new_start_time", None) and not _AN_HOUR_SAID.search(f"{state.raw_text} {item.text}"):
+            # "move the standup from monday to tuesday" went to 10:00 as well (2026-12-26)
+            state.add_fix("validate", "hour_kept", intent.new_start_time, "", note="no hour was said")
+            intent.new_start_time = intent.new_end_time = None
         if action == "update_event" and _to_seven_or_eight((state.text if len(pairs) == 1 else item.text) or ""):
             intent.either_half = True                    # Q28: its own hour settles which
             item.slots.pop("assumed_pm", None)
