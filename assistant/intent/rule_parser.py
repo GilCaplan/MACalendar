@@ -1373,6 +1373,10 @@ _BY_CLOCK = r"\d{1,2}(?::\d\d)?\s*(?:am|pm|a\.m\.|p\.m\.)"
 _BY_A_CLOCK = re.compile(rf"\b(?:by|before)(?=\s+{_BY_CLOCK}\s+{_ON_DAY})|(?:(?<=day)|(?<=tomorrow)|(?<=tonight))\s+by(?=\s+{_BY_CLOCK})", re.I)
 
 
+_BOUND_HOUR = re.compile(r"\b(?:after|before|by|until|till)\s+(?:\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b)?|noon|midday|midnight)")
+_ONE_DAY_NAMED = re.compile(r"(?<!every )(?<!each )\b(?:(?:next|this)\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day\b")
+
+
 def _extract_temporal(span_text: str, today: datetime.date,
                       _bound_pass: bool = False) -> dict:
     """Extract date/time information from a span of text.
@@ -1732,6 +1736,11 @@ def _extract_temporal(span_text: str, today: datetime.date,
             result["date"] = today.isoformat()
         elif re.search(r"\btomorrow\b", lower):
             result["date"] = (today + datetime.timedelta(days=1)).isoformat()
+        elif _BOUND_HOUR.search(lower) and len(named := _ONE_DAY_NAMED.findall(lower)) == 1:
+            # "after 5pm on monday": the recogniser reads one range of the two and gives no
+            # day; the question was answered for today (2026-12-26)
+            from assistant.engine.decompose_validate.resolve import resolve_date
+            result["date"] = resolve_date(named[0], today)
         else:
             m_ord = _BARE_ORDINAL_DATE.search(span_text)
             if m_ord:

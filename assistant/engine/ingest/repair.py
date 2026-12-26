@@ -261,6 +261,11 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*(?:please\s+)?(?:add|create|make|set(?:\s+up)?)\s+(?:me\s+)?(?:an?|the)\s+(?:new\s+)?(?:task|to-?\s?do|reminder)\s+(?:called|named|titled|entitled)\s+(?=\S)", re.I), "add a task to "),
     (re.compile(r"^\s*(add|put)\s+(\S.*?)\s+(to|on)\s+(today|tomorrow)(?:'?s)\s+(?:to-?\s?do\s+|task\s+)?list[\s.!]*$", re.I), r"\1 \2 \3 my list for \4"),
     (re.compile(r"^\s*how\s+many\s+(tasks|to-?\s?dos)\s+(?:do\s+i\s+have|are\s+there)(?:\s+(?:left|open|in\s+total|on\s+my\s+lists?))?[\s?.!]*$", re.I), r"show me all my \1"),
+    # "add 3 eggs and 2 loaves of bread" lost the bread: food in containers goes on the shopping list
+    (re.compile(r"^(\s*(?:please\s+)?add\s+(?:(?:an?|some|one|two|three|four|five|six|\d+)\s+)?(?:[a-z]+(?:,\s*|\s+and\s+)(?:(?:an?|some|one|two|three|four|five|six|\d+)\s+)?)*"
+                r"(?:loa(?:f|ves)|bottles?|cans?|cartons?|jars?|bunch(?:es)?|kilos?|lit(?:er|re)s?)\s+of\s+[a-z]+(?:(?:,\s*|,?\s+and\s+)(?:(?:an?|some|one|two|three|four|five|six|\d+)\s+)?[a-z]+)*)[\s.!]*$", re.I), r"\1 to my shopping list"),
+    # "pay the bill before the 5th" was called "pay the bill before"
+    (re.compile(r"\bbefore\s+(?=the\s+\d{1,2}(?:st|nd|rd|th)[\s.!]*$)", re.I), "by "),
     # two things to buy, the first in a container: "loaves of bread and a dozen eggs ×2" (2026-12-26)
     (re.compile(r"^(\s*(?:please\s+)?(buy|get|pick\s+up)\s+(?:an?|one|two|three|four|five|six|\d+)\s+(?:loa(?:f|ves)|bottles?|cans?|bags?|box(?:es)?|pack(?:et)?s?|cartons?|jars?|bunch(?:es)?|rolls?|tubes?|kilos?|pounds?|lit(?:er|re)s?)\s+of\s+"
                 r"(?!(?:mac|salt|fish|cookies|peanut|bread)\s+and\s+(?:cheese|vinegar|pepper|chips|cream|butter|jelly)\b)[a-z]+(?:\s+[a-z]+)?)\s+and\s+(?!(?:then|to|also|buy|get|pick|call|go|send|make|take|bring|put|clean|remind|add)\b|(?!(?:an?|the|some|one|two|three|four|five|six|\d+)\b)\w+\s+(?:the|my|our|an?|some|it)\b)(\S[^,]*)$", re.I), r"\1 and \2 \3"),

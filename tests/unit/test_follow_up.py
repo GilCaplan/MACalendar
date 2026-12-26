@@ -355,3 +355,19 @@ def test_the_clock_is_not_the_last_event(say):
 def test_what_waits_for_the_model_is_not_dropped_by_a_question(say, fresh_calendar):
     say("add piano on sunday at 4")
     assert "Want me to" not in say("delete piano and add gym on monday at 7") and not _at(fresh_calendar, "piano")
+
+
+@pytest.mark.parametrize("said, titles, due", [
+    ("pay the electricity bill before the 5th", ["pay the electricity bill"], "2027-01-05"),
+    ("add 3 eggs and 2 loaves of bread", ["2 loaves of bread", "3 eggs"], ""),
+    ("add milk and a loaf of bread to my list", ["a loaf of bread", "milk"], "")])
+def test_all_of_what_was_said_is_on_the_list(say, fresh_calendar, said, titles, due):
+    say(said)
+    todos = fresh_calendar.get_todos()
+    assert sorted(t["title"] for t in todos) == titles and {t["due_date"] for t in todos} == {due}
+
+
+def test_by_noon_keeps_its_day(say, fresh_calendar):
+    say("return the books by noon on monday")
+    assert _at(fresh_calendar, "books") == [("2026-12-28", "12:00")]
+    assert "books" in say("what do I have after 11am on monday") and "Monday" in say("what do I have on monday after 5pm")
