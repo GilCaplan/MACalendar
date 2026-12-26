@@ -44,6 +44,9 @@ _TIME_FOR = re.compile(
     rf"^(?:(?:when|where)\s+(?:do|will)\s+i\s+have\s+(?:{_A_GAP})|(?:when|where)\s+(?:can|could|should)\s+i\s+(?:fit|squeeze)\b"
     rf"|(?:do\s+i\s+have|have\s+i\s+got|is\s+there|are\s+there|find(?:\s+me)?)\s+(?:{_A_GAP})(?:\s+(?:free|open|for|to|on|this|next|today|tomorrow|in|between)\b|\s*[?.!]*$)"
     rf"|(?:what(?:'s|\s+is)|when(?:'s|\s+is))\s+my\s+(?:first|next)\s+(?:free|open)\s)", re.I)
+#: "what can you do?" read today out, and "what is the weather tomorrow" tomorrow's events
+OUT_OF_REACH = re.compile(r"^\s*(?:(?:so|hey|ok|okay)[,\s]+)*(?:(?P<help>(?:what\s+(?:can|could|do)\s+you\s+do|what\s+can\s+i\s+(?:say|ask)(?:\s+(?:to\s+)?you)?|help(?:\s+me)?|how\s+do\s+you\s+work)\s*[?.!]*$)"
+                          r"|(?:what(?:'s|\s+is|\s+will)|how(?:'s|\s+is)|will|is|do\s+i\s+need)\s+(?:it\s+(?:going\s+to\s+(?:be\s+)?)?|the\s+|an?\s+)?(?:weather|temperature|forecast|rain(?:ing)?|snow(?:ing)?|umbrella)\b)", re.I)
 _DATE_OF = re.compile(r"^what(?:'s|\s+is)?\s+(?:the\s+)?(?:date|day(?:\s+of\s+the\s+week)?)\s+(?:is\s+|will\s+it\s+be\s+|is\s+it\s+)?(?:on\s+)?(?:(?:this|next|the)\s+)?(?:today|tomorrow|\w+day|\d{1,2}(?:st|nd|rd|th)?(?:\s+(?:of\s+)?\w+)?|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)\s*[?.!]*$", re.I)
 _ON_DAY = r"(?=\s+(?:on|today|tomorrow|this|next)\b|[\s?.!]*$)"
 _DAY_EDGE = re.compile(rf"^(?:when|what\s+time)\s+(?:(?:do|will|does)\s+(?:i|we|(?:my|the)\s+day)|am\s+i|are\s+we)\s+(start|begin|finish|end|done|finished|starting|finishing){_ON_DAY}", re.I)
@@ -72,6 +75,8 @@ _TAIL = re.compile(r"(?:\s+(?:being|held|located|scheduled|booked|planned|marked
 def asked(text: str, generic: frozenset | set = frozenset()) -> dict:
     """The schedule question's own fields: `about`, and the `title` it names. {} for a day read out whole."""
     low = re.sub(r"^\s*(?:hey|ok|okay|so|please|can\s+you\s+tell\s+me|tell\s+me)[\s,]+", "", (text or "").lower()).strip()
+    if m := OUT_OF_REACH.search(low):
+        return {"about": "help" if m["help"] else "weather"}
     if m := _FREE.search(low):
         return {"about": "busy" if m[1] in ("busy", "booked") else "free"}
     if _GAPS.search(low) or _TIME_FOR.search(low):

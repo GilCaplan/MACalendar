@@ -317,3 +317,10 @@ def test_the_client_sends_only_the_options_set():
         "request": "", "k": 10, "options": {"sort": "newest"}}
     with pytest.raises(ValueError):
         request_for("photos", "photo.search", {"request": "", "options": {}})
+
+
+def test_a_thing_in_the_picture_is_not_a_place(store):
+    of = lambda places, words: query.real_places(store, places, words)  # noqa: E731
+    assert of(["waterfall"], "photos of a waterfall") == [] and of(["mountain", "sea"], "a mountain by the sea") == []
+    assert of(["saltport"], "saltport last summer") == ["saltport"] and of(["Rome"], "photos in Rome") == ["Rome"]
+    assert of(["snow"], "playing in the snow") == []

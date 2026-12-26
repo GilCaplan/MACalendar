@@ -291,6 +291,16 @@ def grounded(model: dict, rule: dict, request: str) -> dict:
     return out
 
 
+def real_places(store: PhotoStore, places: list, request: str) -> list:
+    """The places a photo was taken in, or that are asked for as one ("in Rome").
+    "waterfall" was read as a place, and a folder with three of them had none (2026-12-26)."""
+    with store.conn() as c:
+        seen = {str(x).lower() for r in c.execute("SELECT DISTINCT place, region, country FROM photos WHERE place IS NOT NULL OR country IS NOT NULL")
+                for x in r if x}
+    return [p for p in places if any(re.search(rf"\b{re.escape(p.lower())}\b", s) for s in seen)
+            or re.search(rf"\b(?:in|at|from|near|around|to)\s+{re.escape(p.lower())}\b", request.lower())]
+
+
 def _ask_model(request: str, people: list[str], today: _dt.date) -> dict:
     import os
 

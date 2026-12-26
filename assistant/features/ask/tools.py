@@ -171,6 +171,10 @@ def workout_line(r: dict, whole: bool = False) -> str:
             + (_and(r, "skipped", "exercises", "notes") if whole else ""))
 
 
+def _long(minutes: int) -> str:
+    return f"{minutes // 60} h {minutes % 60} min ({minutes} minutes)"
+
+
 def timer_line(r: dict, whole: bool = False) -> str:
     return f"{r['timer']}: {r['minutes']} minutes" + (_and(r, "sessions", "rate", "earned", "notes") if whole else "")
 
@@ -452,7 +456,7 @@ def timer_totals(db, args: dict, today) -> dict:
         if said:
             row["notes"] = list(dict.fromkeys(said))[:5]
         rows.append(row)
-    return _capped(rows)
+    return {**_capped(rows), "tracked_in_all": _long(sum(r["minutes"] for r in rows))}
 
 
 def assignments(db, args: dict, today) -> dict:
@@ -893,14 +897,20 @@ def at_the_time(db, question: str, today) -> list[str]:
     a meeting "without a clash" (T35 lab, 2026-12-22)."""
     span = days_in(question, today)
     at = next((t for t in times(question) if t < "24" and t[3:] < "60"), "")
+    q = question.lower()
+    hits = lambda r: sum(len(w) > 2 and w not in _PLAIN and bool(re.search(rf"\b{re.escape(w)}", q))                   # noqa: E731
+                         for w in re.findall(r"\w+", r["title"].lower()))
+    moving = [r for r in _event_rows(db, today, today + _dt.timedelta(days=60), "") if not all_day(r) and r["start"] and r["end"] and hits(r)] \
+        if at and _MOVE.search(question) else []
+    moving.sort(key=lambda r: (-hits(r), r["date"]))
+    if moving and not span and (beside := re.search(r"\bthe day (before|after)\b", q)):      # the day before IT is
+        span = (_dt.date.fromisoformat(moving[0]["date"]) + _dt.timedelta(days=-1 if beside[1] == "before" else 1),) * 2
     if not span or span[0] != span[1] or not at:
         return []
     day = span[0]
     rows = [r for r in _event_rows(db, day, day, "") if not all_day(r) and r["start"] and r["end"]]
     said = f"{_weekday(day.isoformat())} {day.isoformat()}"
-    q = question.lower()
-    moving = [r for r in rows if _MOVE.search(question) and any(
-        len(w) > 2 and w not in _PLAIN and re.search(rf"\b{re.escape(w)}", q) for w in re.findall(r"\w+", r["title"].lower()))]
+    moving.sort(key=lambda r: (r["date"] != day.isoformat(), -hits(r)))       # one that day first
     if moving:
         r = moving[0]
         length = max(_mins(r["end"]) - _mins(r["start"]), 0) if r["end"] > r["start"] else 60
@@ -998,7 +1008,10 @@ def _also_said(db, a: Also, span, today, whole: bool = False) -> list[str]:
     start, end = span or (today + _dt.timedelta(days=days[0]), today + _dt.timedelta(days=days[1]))
     rows = [r for r in a.read(db, {"from": start.isoformat(), "to": end.isoformat()}, today)["rows"] if r.get("minutes", 1) or a.tab != "timer"]
     line = (lambda r: a.line(r, whole=True)) if whole and a.tab in ("workout", "timer") else a.line      # the sets, and what was earned
-    return _rows_said(f"{a.about}, {days_said(start, end)}", rows, line)
+    said = _rows_said(f"{a.about}, {days_said(start, end)}", rows, line)
+    if a.tab == "timer" and len(rows) > 1:              # added up here: a model put the money in with the minutes
+        said.append(f"- all of them together: {_long(sum(r['minutes'] for r in rows))}")
+    return said
 
 
 def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:

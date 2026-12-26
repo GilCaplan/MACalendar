@@ -2296,6 +2296,7 @@ _ROUTE_OVERRIDES = [
     # F19: two very common spoken query shapes the router had no rule for
     (re.compile(r"^\s*do\s+i\s+have\b"), "query_schedule"),
     (re.compile(r"^\s*am\s+i\s+(?:free|busy|available)\b"), "query_schedule"),
+    (_one_thing.OUT_OF_REACH, "query_schedule"),
     (_one_thing._TIME_FOR, "query_schedule"),
     (_one_thing._DAY_EDGE, "query_schedule"),
     (_one_thing.WHO_OR_WHETHER, "query_schedule"),
@@ -3090,6 +3091,10 @@ _PRONOUN_ONE_RE = re.compile(
 _WHEN_OF_A_NAME = frozenset("day night morning afternoon evening late early weekend".split())
 
 
+#: a command word that is also what the hour is for: "a walk tomorrow at 7"
+_VERB_AND_NAME = frozenset({"walk", "review"})
+
+
 def names_something(title: str, bare_kind_is_a_name: bool = True) -> bool:
     """Is any word of this title a NAME rather than scaffolding?
 
@@ -3112,6 +3117,8 @@ def names_something(title: str, bare_kind_is_a_name: bool = True) -> bool:
     if (bare_kind_is_a_name and words and words[-1] in _BARE_KIND
             and all(w in _BARE_ARTICLE for w in words[:-1])):
         return True                                   # Q42: a bare kind commits
+    if len(words) == 1 and words[0] in _VERB_AND_NAME:
+        return True
     if len(words) > 1 and words[-2] in _WHEN_OF_A_NAME and any(words[-1] == verb for verb, _ in INTENT_MAP):
         return True                                   # "night shift", "day shift": the verb is its noun
     if len(words) > 1 and words[0] in ("print", "email", "prepare", "finish", "sign") and "me" not in words:
@@ -3514,6 +3521,12 @@ def _slots_read(span, action_name: str, temporal: dict) -> dict:
                            subtractive=action_name in ("create_event", "create_todo"))
 
     if action_name == "create_event":
+        if not title:                       # "walk on sunday at 5": the verb is all the name it has
+            rest = span.text
+            for a, b in sorted(temporal_spans, reverse=True):
+                rest = rest[:a] + " " + rest[b:]
+            m = re.match(r"^\s*(?:(?:add|book|schedule|plan)\s+)?(?:an?\s+|my\s+)?([a-z]+)(?:\s+(?:in|on|at|for))*\s*$", rest, re.I)
+            title = m[1] if m and m[1].lower() in _VERB_AND_NAME else title
         if title:
             slots["title"] = title
         # F17: recurrence is a SLOT of this one atomic item — db.create_event
@@ -4424,6 +4437,13 @@ class RuleBasedParser:
         occ = _occasion_reading(transcript)
         if occ is not None:
             return occ
+
+        from assistant.intent.lead_time import COUNTS_BACK
+        if back := COUNTS_BACK.match(transcript):        # validate says it is out of reach
+            from assistant.actions.calendar.intent import CalendarIntent
+            intent = CalendarIntent(title=back["name"], date=_clock.today().isoformat(), start_time="09:00", end_time="10:00")
+            return RuleParseResult(confidence=0.99, intents=[("create_event", intent)], missing_slots=[],
+                                   raw_slots={"create_event": {"title": back["name"]}}, transcript=transcript)
 
         # Phase 0: Preprocess + complexity gate
         normalized, should_skip, lead_minutes = _preprocess(transcript)

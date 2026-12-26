@@ -165,12 +165,21 @@ def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
       "mondays", two or more weekdays; ONE weekday with no repeat word is
       the day it is on, not a series;
     - a lone weekday pushed a week late ("by friday" is this friday;
-      "next friday" is left alone)."""
+      "next friday" is left alone);
+    - "from 10 to 14 january" is those days, all day, not hours."""
     said = f"{said} {_clause(text, str(item.get('title', '')))}"
     words = set(re.findall(r"[a-z]+", said.lower()))
     for k in ("recurrence_end", "date", "due_date"):          # "never", "tbd": not a date, so not said
         if k in item and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(item[k])):
             item.pop(k)
+    from assistant.intent.day_range import ahead
+    clause = _clause(text, str(item.get("title", ""))).lower()
+    if kind == "events" and (days := ahead(clause, today)) and not re.search(
+            r"\d:\d\d|\d\s*[ap]\.?m\b|\bat\s+(?:\d|noon|midnight)", clause[:days.start] + " " + clause[days.end:]):
+        # "from 10 to 14 january" is five days, not 10:00 to 14:00
+        item.pop("recur_days", None)
+        item.update(date=days.first.isoformat(), start_time="00:00", end_time="23:59", recurrence="daily", recurrence_end=days.last.isoformat())
+        return kind
     if kind == "events" and str(item.get("end_time", "")) <= str(item.get("start_time", "")):
         item.pop("end_time", None)                 # no real end: the upload makes it an hour
     if kind == "events" and (not item.get("start_time") or not item.get("date")

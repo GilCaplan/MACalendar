@@ -6,6 +6,9 @@ import re
 
 from assistant import clock as _clock
 
+SAID = {"help": "I add, move and cancel events, keep your to-dos, and answer questions about your days. Try \"lunch with Dana on Tuesday at 1\" or \"when am I free tomorrow\".",
+        "weather": "I can't look up the weather. I only know your calendar and to-dos."}
+
 
 def _day(date: str) -> str:
     """"today", "tomorrow", or the day by name."""

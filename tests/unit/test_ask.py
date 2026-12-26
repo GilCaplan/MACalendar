@@ -1701,6 +1701,18 @@ def test_before_and_after_an_hour_are_worked_out_here(db):
         db.delete_event(made)
 
 
+def test_moved_to_the_day_before_it_is_checked_against_that_day(db):
+    """"Would it clash" read only the event named, and said no with an exam at that hour."""
+    made = [db.create_event_from_dict({"title": t, "date": d, "start_time": a, "end_time": b}) for t, d, a, b in (
+        ("Zorb service", "2031-04-10", "08:30", "09:30"), ("Quince exam", "2031-04-09", "10:00", "13:00"))]
+    try:
+        said = tools.at_the_time(db, "If I moved the zorb service to 10:00 the day before, would it clash with anything?", TODAY)
+        assert said and "would overlap" in said[0] and "Quince exam 10:00-13:00" in said[0]
+    finally:
+        for i in made:
+            db.delete_event(i)
+
+
 @pytest.mark.parametrize("q, tab, said", [
     ("what time is candle lighting on friday?", "calendar", "Shabbat starts"), ("which to-dos did I finish lately?", "tasks", "To-dos finished"),
     ("how often did I train in the past 14 days?", "workout", "Workouts done, Mon 17 Feb to Mon 3 Mar"),
