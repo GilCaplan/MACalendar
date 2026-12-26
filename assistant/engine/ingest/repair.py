@@ -110,6 +110,8 @@ _FRAME_REPAIRS = [
     (re.compile(r"\b(this\s+week|today|tomorrow)\s+only(?=[\s.!]*$)", re.I), r"\1"),
     # "remind me on friday that rent is due" was a to-do called "rent is"
     (re.compile(r"^(\s*(?:please\s+)?remind\s+me\s+(?:[^,;]*?\s)?)that\s+((?:(?:the|my|our)\s+)?[^,;]*?)\s+(?:is|are)\s+due[\s.!]*$", re.I), r"\1about \2"),
+    # "... and remind me the day before" was an event of its own
+    (re.compile(r"\b(remind\s+me)\s+the\s+(?:day|night)\s+before(?=[\s.!]*$)", re.I), r"\1 a day before"),
     # "longer by 15 minutes" made it 15 minutes long
     (re.compile(rf"^(\s*(?:please\s+)?make\s+\S.*?)\s+(longer|shorter)\s+by\s+({_AMOUNT})", re.I), r"\1 \3 \2"),
     # "a weekly call with tomas on wednesdays" was a series called "tomas"
@@ -364,7 +366,15 @@ def _say_from(text: str) -> str:
     second hour was read as the start (10:30 to 22:30, 2026-12-26). One pair of hours
     in a command that moves nothing: "move my 3pm to 5pm" says where to, and
     "10 to 5pm" is ten minutes before five."""
-    if _MOVES.search(text) or len(found := list(_HOURS.finditer(text))) != 1:
+    found = [] if _MOVES.search(text) else list(_HOURS.finditer(text))
+    if len(found) == 2 and re.search(rf"\b{_A_DAY}\b", text, re.I) and re.match(r"\s*(?:,\s*(?:and\s+)?|and\s+|then\s+)(?:then\s+)?[a-z]", text[found[0].end():], re.I) \
+            and all(0 < int(m["a"]) < 24 and 0 < int(m["b"]) < 24 for m in found) and not _BEFORE_HOURS.search(text[:found[1].start()]):
+        # "algorithms sunday 10 to 12 and physics 1 to 3" was one event of both names (2026-12-26)
+        for m in reversed([m for m in found if not _BEFORE_HOURS.search(text[:m.start()])]):
+            head = re.sub(r"\b(?:at|for)\s+$", "", text[:m.start()], flags=re.I)
+            text = f"{head}from {text[m.start():m.start('to')].strip()} to {text[m.start('b'):]}"
+        return text
+    if len(found) != 1:
         return text
     m = found[0]
     a, b = int(m["a"]), int(m["b"])

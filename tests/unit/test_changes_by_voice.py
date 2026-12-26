@@ -730,3 +730,10 @@ def test_one_way_to_ask_for_a_reminder(said, read):
 def test_a_reminder_is_not_called_a_reminder(say, fresh_calendar):
     say("add a reminder to pay the electricity bill")
     assert [t["title"] for t in fresh_calendar.get_todos()] == ["pay the electricity bill"]
+
+
+def test_a_reminder_said_with_the_event_is_set_on_it():
+    """"... with a reminder a day before" was an event called "dentist with a reminder" (2026-12-26)."""
+    from assistant.intent.lead_time import split
+    rest, minutes = split("add dentist on the 14th at 3 with a reminder a day before")[:2]
+    assert (rest.strip(), minutes) == ("add dentist on the 14th at 3", 1440)
