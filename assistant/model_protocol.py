@@ -562,6 +562,10 @@ def _open_lock(lane: str = MAIN_LANE):
         return None                   # unwritable path: never block on it
 
 
+#: the queues this thread is already at the front of
+_mine = threading.local()
+
+
 @contextlib.contextmanager
 def hold(kind: str | None = None, lanes: list[str] | None = None):
     """Serialise ONE model call against every other process on this machine.
@@ -583,7 +587,16 @@ def hold(kind: str | None = None, lanes: list[str] | None = None):
     **It never raises and it never refuses.** Every failure path — no lock file,
     a filesystem that cannot flock, a timeout — falls through to running the
     call. A command must not fail because its traffic warden could not start.
+
+    A queue this thread already holds is not waited for: `flock` counts per open
+    file, so a call that let a model go in its own turn waited out the whole
+    120 s for itself, with the card idle (2026-12-26).
     """
+    mine = getattr(_mine, "lanes", frozenset())
+    wanted = set(lanes or [MAIN_LANE]) - mine
+    if not wanted:
+        yield 0
+        return
     kind = kind or priority()
     limit = BACKGROUND_WAIT_S if kind == BACKGROUND else LIVE_WAIT_S
     t0 = time.monotonic()
@@ -596,7 +609,8 @@ def hold(kind: str | None = None, lanes: list[str] | None = None):
         note_live()
     deadline = t0 + limit
     taken: list[tuple[int, bool]] = []          # (fd, held), in the order taken
-    for lane in sorted(set(lanes or [MAIN_LANE])):
+    got = set()
+    for lane in sorted(wanted):
         fd = _open_lock(lane)
         if fd is None:
             continue
@@ -605,6 +619,7 @@ def hold(kind: str | None = None, lanes: list[str] | None = None):
             try:
                 _lock_nb(fd)
                 held = True
+                got.add(lane)
                 break
             except OSError as e:
                 if e.errno not in (errno.EACCES, errno.EAGAIN):
@@ -614,9 +629,11 @@ def hold(kind: str | None = None, lanes: list[str] | None = None):
                 time.sleep(0.02)
         taken.append((fd, held))
     held = any(h for _, h in taken)
+    _mine.lanes = mine | got
     try:
         yield int((time.monotonic() - t0) * 1000)
     finally:
+        _mine.lanes = mine
         for fd, h in reversed(taken):
             if h:
                 try:

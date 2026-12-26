@@ -137,6 +137,16 @@ def test_a_loaded_model_is_never_loaded_again_by_a_second_call(pc):
     assert sorted(pc.loads) == sorted([CMD, "mid"])
 
 
+def test_the_command_model_put_back_lets_nothing_go(monkeypatch, tmp_path):
+    """It was looked at while the chat's model was still loading: the card looked free."""
+    pc = Machine(monkeypatch, tmp_path, totals=(16300,), screen=0)
+    assert pc.call("mid") is None
+    with placement.only_if_free():
+        assert "without letting another model go" in pc.call(CMD)
+    assert pc.where("mid") and not pc.unloads
+    assert pc.call(CMD) is None                     # a command still makes room
+
+
 def test_a_server_that_is_away_is_an_error_not_a_refusal(pc):
     pc.dead = True
     with pytest.raises(requests.ConnectionError):

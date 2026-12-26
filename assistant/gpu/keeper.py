@@ -56,10 +56,12 @@ def step(base_url: str, *, seen=None, now: float | None = None, keep_ready: bool
 
 
 def _load(model: str, base_url: str) -> None:
-    """An empty prompt loads a model and generates nothing."""
+    """An empty prompt loads a model and generates nothing. The room is looked at
+    again when its turn comes: the card looks free while another model is still
+    loading, and the chat's was let go the moment it had loaded (2026-12-26)."""
     from assistant import model_protocol
     try:
-        with model_protocol.at_priority(model_protocol.BACKGROUND):
+        with model_protocol.at_priority(model_protocol.BACKGROUND), placement.only_if_free():
             model_protocol.route_post("/api/generate", {"model": model, "prompt": "", "stream": False}, 120, base_url)
     except Exception as e:  # noqa: BLE001 - tried again later
         logger.info("gpu keeper: %s not loaded: %s", model, e)
