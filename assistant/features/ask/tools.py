@@ -997,6 +997,12 @@ _HOLIDAYS = {r"purim": "Purim", r"pesach|passover": "Pesach", r"c?hann?ukk?ah?":
              r"tu b.?shvat": "Tu B'shvat", r"tu b.?av": "Tu B'av", r"simchat torah": "Shmini Atzeres"}
 
 
+def _here(read: Callable) -> bool:
+    """Holidays and Shabbat are looked up only while Settings ▸ "Jewish features" is on."""
+    from assistant.features.settings import jewish_on
+    return read is not day_info or jewish_on()
+
+
 def _holiday(db, question: str, today) -> list[str]:
     """The next one of a holiday asked for by name. The rows ahead stop after five
     weeks, and "when is Purim" was answered with "ask a calendar" (2026-12-26)."""
@@ -1019,7 +1025,7 @@ def _also(db, on: set, today) -> list[str]:
     there: "you didn't finish anything" with four finished, no look-up made.
     Telling it to look first changed nothing (712 chats, 2026-12-25), so the
     rows are put in front of it here too."""
-    return [x for a in ALSO if a.tab in on for x in _also_said(db, a, None, today)]
+    return [x for a in ALSO if a.tab in on and _here(a.read) for x in _also_said(db, a, None, today)]
 
 
 def _also_said(db, a: Also, span, today, whole: bool = False) -> list[str]:
@@ -1066,7 +1072,7 @@ def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
             out += _rows_said(f"Events with no place written, {days_said(start, end)}",
                               [r for r in _event_rows(db, start, end, "") if not r.get("location")], lambda r: f"{r['title']}, {r['day']} {r['date']}")
     for a in ALSO:
-        if not _asks_about(db, a, question):
+        if not _here(a.read) or not _asks_about(db, a, question):
             continue
         if tabs.get(a.tab, DEFAULT_TABS[a.tab]):
             span = days_in(question, today)
@@ -1248,7 +1254,7 @@ def offered(tabs: dict) -> list[dict]:
     """The tool list for the model: only the tabs switched on, and propose."""
     out = []
     for name, t in TOOLS.items():
-        if tabs.get(t.tab, DEFAULT_TABS.get(t.tab)):
+        if tabs.get(t.tab, DEFAULT_TABS.get(t.tab)) and _here(t.read):
             out.append({"type": "function", "function": {
                 "name": name, "description": t.about,
                 "parameters": {"type": "object", "properties": t.takes}}})
@@ -1259,7 +1265,7 @@ def run(db, name: str, args, tabs: dict, today) -> dict:
     """One call, as the model asked it. A tool not offered, a bad argument or
     a failed read comes back as `{"error": ...}` for the model to read."""
     tool = TOOLS.get(name)
-    if tool is None or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):
+    if tool is None or not _here(tool.read) or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):
         return {"error": f"there is no tool called {name}"}
     if not isinstance(args, dict):
         return {"error": "arguments must be an object"}

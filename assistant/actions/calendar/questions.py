@@ -41,6 +41,9 @@ def clock_and_feasts(about: str, day: dt.date) -> str:
     from assistant.actions.calendar.action import _fmt_time
     if about == "time":
         return f"It's {_fmt_time(_clock.now().strftime('%H:%M'))}."
+    from assistant.features.settings import jewish_on
+    if not jewish_on():
+        return "Jewish features are off in Settings."
     if about in ("holiday", "fast"):
         ahead = [h for h in hebrew_calendar.enumerate_holidays(day, day + dt.timedelta(days=240))
                  if h.gregorian_erev_start >= day and (h.category == "fast") == (about == "fast")]

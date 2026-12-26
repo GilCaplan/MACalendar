@@ -212,6 +212,10 @@ def _user_doc() -> dict[str, Any]:
     return db.category_doc()
 
 
+#: gone with Settings ▸ "Jewish features"; an event already in one keeps it
+JEWISH = ("Shabbat Meal", "Prayer")
+
+
 def _load() -> dict[str, Any]:
     """Merged categories: defaults + what the user changed (added/removed/edited)."""
     global _cache, _mtime
@@ -220,7 +224,8 @@ def _load() -> dict[str, Any]:
         _take_in_file(db)
         # keyed on the FILE as well as what it holds: two users' stores can
         # hold the same counts, and one must never be handed the other's
-        m = (str(db.path), db.category_stamp())
+        from assistant.features.settings import jewish_on
+        m = (str(db.path), db.category_stamp(), jewish_on())
         if _cache is not None and m == _mtime:
             return _cache
         data = {"categories": [dict(c, keywords=list(c["keywords"])) for c in DEFAULTS], "removed": []}
@@ -245,7 +250,8 @@ def _load() -> dict[str, Any]:
                 if v is not None:
                     target[k] = v
         removed = set(user.get("removed", []))
-        data["categories"] = [c for c in data["categories"] if c["name"] not in removed or c["name"] == "Personal"]
+        gone = removed if m[2] else {*removed, *JEWISH}
+        data["categories"] = [c for c in data["categories"] if c["name"] not in gone or c["name"] == "Personal"]
         data["removed"] = sorted(removed)
         _cache, _mtime = data, m
         return data

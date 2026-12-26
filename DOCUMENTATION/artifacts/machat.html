@@ -952,10 +952,10 @@ window.SYSTEM = {
      "n": 3,
      "out": "a tool it may use",
      "say": "Not on the list, or a tab you closed: refused",
-     "line": 1261,
+     "line": 1267,
      "code": [
       "tool = TOOLS.get(name)",
-      "if tool is None or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):",
+      "if tool is None or not _here(tool.read) or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):",
       "    return {\"error\": f\"there is no tool called {name}\"}"
      ]
     },
@@ -967,7 +967,7 @@ window.SYSTEM = {
      "n": 1,
      "out": "13:00–14:00, 15:00–18:00",
      "say": "Plain code reads your calendar",
-     "line": 1271,
+     "line": 1277,
      "code": [
       "return tool.read(db, args, today)"
      ]

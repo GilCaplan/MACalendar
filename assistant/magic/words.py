@@ -35,6 +35,12 @@ def tokens(text: str) -> list[str]:
     return [w for w in out if w]
 
 
+def things() -> list[dict]:
+    """What can play here: the Jewish ones only while Settings ▸ "Jewish features" is on."""
+    from assistant.features.settings import jewish_on
+    return [t for t in catalog()["things"] if not t.get("jewish") or jewish_on()]
+
+
 def _same(word: str, keyword: str) -> bool:
     return word in (keyword, keyword + "s", keyword + "es") or (keyword.endswith("y") and word == keyword[:-1] + "ies")
 
@@ -57,7 +63,7 @@ def _said_before(i: int, words: list[str]) -> int | None:
 def summoned(text: str, plural: int = PLURAL) -> tuple[list[str], bool]:
     """(what the words bring, in the order said; whether there is nothing else in them)."""
     words, ids, covered, i = tokens(text), [], set(), 0
-    table = sorted(((t["id"], tokens(w)) for t in catalog()["things"] for w in t["words"]), key=lambda x: -len(x[1]))
+    table = sorted(((t["id"], tokens(w)) for t in things() for w in t["words"]), key=lambda x: -len(x[1]))
     while i < len(words):
         for name, phrase in table:
             n = len(phrase)

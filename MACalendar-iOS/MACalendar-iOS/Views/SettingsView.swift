@@ -322,7 +322,7 @@ struct SettingsView: View {
     private var eventsSummary: String { "\(settings.eventLengthMinutes) min" }
     private var tasksSummary: String { settings.secondTag ? "Second tag on" : "One tag" }
     private var hebrewSummary: String {
-        settings.hebrewDisplayMode == "english" ? (settings.showHolidays ? "Holidays" : "Off")
+        !settings.jewishFeatures ? "Off" : settings.hebrewDisplayMode == "english" ? (settings.showHolidays ? "Holidays" : "English dates")
             : settings.hebrewDisplayMode.capitalized
     }
     /// Every tab the Tabs page has a switch for: the app's own and the person's
@@ -607,17 +607,21 @@ struct SettingsView: View {
         SettingsPage("Hebrew calendar & Shabbat") {
                         VStack(alignment: .leading, spacing: 12) {
                             // one switch for all of it; each part stays its own below
-                            Toggle(isOn: Binding(get: { settings.jewishCalendarOn }, set: { on in
-                                settings.setJewishCalendar(on)
-                                // How the calendar is DRAWN stays on this phone
-                                // (Gil, 2026-10-10); what the assistant does on
-                                // those days, and its title emoji, are shared.
-                                Task { await api.patchShared(["observance": ["enabled": on],
+                            Toggle(isOn: Binding(get: { settings.jewishFeatures }, set: { on in
+                                settings.setJewishFeatures(on)
+                                // The switch is the whole system's (Gil, 2026-12-26);
+                                // while it is on, how the calendar is DRAWN stays
+                                // this phone's own (2026-10-10).
+                                Task { await api.patchShared(["hebrew_calendar": ["enabled": on],
+                                                              "observance": ["enabled": on],
                                                               "title_emoji": ["jewish": on]]) }
                             })) {
-                                Text("Jewish calendar").font(.headline)
+                                Text("Jewish features").font(.headline)
                             }
-                            .accessibilityIdentifier("jewish-calendar-toggle")
+                            .accessibilityIdentifier("jewish-features-toggle")
+                            Text("Hebrew dates, holidays, Shabbat times, MACJude, icons, animations and words: in the whole app, or in none of it.")
+                                .font(.caption).foregroundColor(.secondary)
+                            if settings.jewishFeatures {
                             Picker("Show dates as", selection: $settings.hebrewDisplayMode) {
                                 Text("English").tag("english")
                                 Text("Hebrew").tag("hebrew")
@@ -715,6 +719,7 @@ struct SettingsView: View {
                                 .foregroundColor(.secondary)
 
                             ObservanceDaysEditor()
+                            }
                         }
                         .padding(.top, 4)
             }
@@ -874,6 +879,7 @@ struct SettingsView: View {
 
                             Divider()
 
+                            if settings.jewishFeatures {
                             Toggle(isOn: Binding(
                                 get: { notifConfig?.respectObservance ?? true },
                                 set: { on in
@@ -888,6 +894,7 @@ struct SettingsView: View {
                                 .disabled(notifConfig == nil)
                             Text("Holds the panel through Shabbat and yom tov, candle lighting to nightfall — computed on \(Hub.the), never by the clock date alone.")
                                 .font(.caption).foregroundColor(.secondary)
+                            }
 
                             if notifConfig == nil {
                                 Text("The panel's time is set on \(Hub.the) — it isn't reachable right now.")
@@ -1006,6 +1013,7 @@ struct SettingsView: View {
         else { return }
         // Not adopted, on purpose (Gil, 2026-10-10): the theme, the accent
         // colour and how the Hebrew calendar is drawn are this phone's own.
+        if let v = shared.jewishFeatures, v != settings.jewishFeatures { settings.setJewishFeatures(v) }
         if shared.israelHolidays != settings.israelHolidays {
             settings.israelHolidays = shared.israelHolidays
         }
@@ -1456,7 +1464,7 @@ struct TitleEmojiKindsView: View {
     var body: some View {
         Form {
             Section {
-                ForEach(TitleEmojiKind.all) { kind in
+                ForEach(TitleEmojiKind.all.filter { $0.key != "jewish" || settings.jewishFeatures }) { kind in
                     Toggle(isOn: Binding(
                         get: { !settings.titleEmojiOff.contains(kind.key) },
                         set: { on in
@@ -1809,7 +1817,7 @@ enum SettingsSearch {
         ("Gap between chained events", .events, "chain break spacing minutes"),
         ("Repeating events stop after", .events, "recurring series end default repeat"),
 
-        ("Hebrew & Shabbat", .hebrew, "jewish calendar"),
+        ("Hebrew & Shabbat", .hebrew, "jewish features calendar"),
         ("Show dates as", .hebrew, "hebrew english both jewish dates"),
         ("Jewish / Israeli holidays", .hebrew, "chagim yom tov holidays chag"),
         ("Israel holiday schedule", .hebrew, "diaspora israel"),

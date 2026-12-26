@@ -64,6 +64,7 @@ final class MagicDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handle(_ op: String, _ msg: [String: Any]) -> [String: Any]? {
+        if let on = msg["jewish"] as? Bool { MacEggStore.shared.jewishFeatures = on }
         switch op {
         case "heard":
             let r = MacEggStore.shared.heard(msg["text"] as? String ?? "", bare: msg["bare"] as? Bool ?? false)

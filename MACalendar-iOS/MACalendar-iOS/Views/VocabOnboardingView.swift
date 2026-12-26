@@ -142,7 +142,7 @@ struct VocabOnboardingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Add a starter pack?").font(.title3.weight(.semibold))
-                Text("Common words in Jewish and Israeli life. Turn on the ones you use — you can delete individual words later.")
+                Text("Packs of common words. Turn on the ones you use — you can delete individual words later.")
                     .font(.subheadline).foregroundColor(.secondary)
                 ForEach(p.presets) { pack in
                     Toggle(isOn: Binding(

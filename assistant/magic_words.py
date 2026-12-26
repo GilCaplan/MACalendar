@@ -160,12 +160,13 @@ def start() -> None:
 def _ask(op: str, wait: bool = False, timeout: float = 0.5, **fields) -> dict | None:
     if _disabled():
         return None
+    from assistant.features.settings import jewish_on
     with _lock:
         p = _proc
         if not p or p.poll() is not None or not p.stdin or not p.stdout:
             return None
         try:
-            p.stdin.write(json.dumps({"op": op, **fields}) + "\n")
+            p.stdin.write(json.dumps({"op": op, "jewish": jewish_on(), **fields}) + "\n")
             p.stdin.flush()
             if not wait:
                 return None
@@ -213,7 +214,7 @@ def demo() -> None:
         import random
 
         from assistant.magic import words
-        _stage.asked.emit([random.choice(words.catalog()["things"])["id"]])
+        _stage.asked.emit([random.choice(words.things())["id"]])
         return
     _ask("demo", wait=True)
 
@@ -221,9 +222,11 @@ def demo() -> None:
 def festival_tick() -> None:
     """Once a minute while the calendar is in front (`main`); each greeting plays once a day."""
     from PyQt6.QtWidgets import QApplication
+
+    from assistant.features.settings import jewish_on
     if QApplication.activeWindow() is None:          # nobody would see it: it waits for them
         return
-    if not _jewish_calendar():
+    if not jewish_on():
         return
     out = shabbat_ends()
     if _stage is None:
@@ -240,14 +243,6 @@ def festival_tick() -> None:
         kept = {}
     if kept.get("greeted") != today and _stage.greet(["fireworks"], words.NEW_WEEK):
         _keep({**kept, "greeted": today})
-
-
-def _jewish_calendar() -> bool:
-    """Settings ▸ Hebrew Calendar ▸ "Jewish calendar": off, no festival greets (Gil, 2026-12-26)."""
-    from assistant import observance
-    from assistant.config import load_config
-    hc = load_config().hebrew_calendar
-    return hc.show_holidays or hc.display_mode != "english" or observance.is_enabled()
 
 
 def shabbat_ends() -> datetime.datetime | None:

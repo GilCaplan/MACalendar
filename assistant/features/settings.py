@@ -94,6 +94,24 @@ def is_visible(name: str, default: bool = True) -> bool:
     return default
 
 
+_jewish: dict = {}
+
+
+def jewish_on() -> bool:
+    """Settings ▸ "Jewish features" (`config.jewish_in`), worked out once per
+    change of config.yaml: every event drawn asks."""
+    path = config_path()
+    try:
+        st = os.stat(path)
+        stamp = (path, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return True
+    if _jewish.get("stamp") != stamp:
+        from assistant.config import jewish_in
+        _jewish.update(stamp=stamp, on=jewish_in(_read()))
+    return _jewish["on"]
+
+
 def is_explicit(name: str) -> bool:
     """Has anyone actually CHOSEN this feature's visibility?
 

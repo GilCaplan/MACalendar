@@ -2621,6 +2621,8 @@ struct SharedSettings: Decodable, Equatable {
     /// `events.series_end_*` (DEVQA Q57) — only the cadences the Mac sent, for
     /// the same reason.
     var seriesEnd: [SeriesEnd: Int] = [:]
+    /// "Jewish features" (`hebrew_calendar.enabled`); nil when the hub predates it.
+    var jewishFeatures: Bool?
     /// `observance.enabled` (DEVQA Q59) — nil when the Mac predates serving it.
     var observanceEnabled: Bool?
     /// `title_emoji.count` (TASKS 51) — nil when the Mac predates it.
@@ -2659,6 +2661,7 @@ struct SharedSettings: Decodable, Equatable {
         }
 
         let heb = try? c.nestedContainer(keyedBy: HebrewKeys.self, forKey: .hebrewCalendar)
+        jewishFeatures = (try? heb?.decodeIfPresent(Bool.self, forKey: .enabled)) as? Bool
         israelHolidays = ((try? heb?.decodeIfPresent(Bool.self, forKey: .israelHolidays)) as? Bool) ?? true
 
         let todo = try? c.nestedContainer(keyedBy: TodoKeys.self, forKey: .todo)
@@ -2699,6 +2702,7 @@ struct SharedSettings: Decodable, Equatable {
         case seriesEndYearlyYears = "series_end_yearly_years"
     }
     enum HebrewKeys: String, CodingKey {
+        case enabled
         case displayMode = "display_mode"
         case showHolidays = "show_holidays"
         case israelHolidays = "israel_holidays"

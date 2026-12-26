@@ -63,6 +63,8 @@ class Feature(ABC):  # noqa: B024 — ABC marks it not-for-direct-use; every fie
     #: needs a checkout on the Mac, and a tab that can only say "not installed"
     #: is not a feature.
     default_visible: bool = True
+    #: Goes with Settings ▸ "Jewish features", whatever its own switch says.
+    jewish: bool = False
     #: Does this feature have a panel in the Mac calendar window?
     #:
     #: A plain flag rather than `panel() is not None`, because `manifest()` is
@@ -81,6 +83,8 @@ class Feature(ABC):  # noqa: B024 — ABC marks it not-for-direct-use; every fie
 
     def visible(self) -> bool:
         from assistant.features import settings
+        if self.jewish and not settings.jewish_on():
+            return False
         return True if self.pinned else settings.is_visible(
             self.name, self.default_visible)
 

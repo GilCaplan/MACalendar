@@ -33,7 +33,8 @@ def catalog(src: str) -> dict:
     def strings(name: str) -> list[str]:
         return sorted(set(re.findall(r'"([^"]+)"', re.search(rf"static let {name}\b[^=]*= \[(.*?)\]", src, re.S)[1])))
     numbers = {w: int(n) for w, n in re.findall(r'"(\w+)": (\d+)', re.search(r"static let numberWords[^=]*= \[(.*?)\]", src, re.S)[1])}
-    return {"things": things, "group_words": strings("groupWords"), "filler": strings("filler"), "numbers": numbers}
+    jewish = strings("jewish")
+    return {"things": [{**t, "jewish": True} if t["id"] in jewish else t for t in things], "group_words": strings("groupWords"), "filler": strings("filler"), "numbers": numbers}
 
 
 if __name__ == "__main__":

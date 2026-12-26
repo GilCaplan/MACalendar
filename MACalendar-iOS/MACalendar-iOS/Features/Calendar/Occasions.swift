@@ -356,6 +356,7 @@ enum ContactOccasions {
 struct OccasionsSettingsView: View {
     @ObservedObject private var fold = SettingsFold.shared
     @EnvironmentObject var api: APIClient
+    @EnvironmentObject var settings: AppSettings
     @State private var mine: [Occasion] = []
     @State private var cfg: [String: Any] = [:]
     @State private var editing: Occasion?
@@ -401,21 +402,21 @@ struct OccasionsSettingsView: View {
                 Text("All-day banners on the calendar. Tap one here or on the calendar to edit it.")
             }
 
-            Section { if fold.isOpen("occ.Holidays") {
+            if settings.jewishFeatures { Section { if fold.isOpen("occ.Holidays") {
                 typeToggle("major", "Festivals")
                 typeToggle("minor", "Minor holidays")
                 typeToggle("fast", "Fast days")
                 typeToggle("modern", "Modern Israeli days")
             } } header: { FoldHeader("occ.Holidays", label: "Jewish holidays shown") } footer: { if fold.isOpen("occ.Holidays") {
                 Text("Only what the calendar shows — Shabbat and yom tov are kept free whatever is hidden.")
-            } }
+            } } }
 
-            Section { if fold.isOpen("occ.Weekly") {
+            if settings.jewishFeatures { Section { if fold.isOpen("occ.Weekly") {
                 flag("parasha", "Parasha", "The weekly Torah portion, on each Shabbat.")
                 flag("omer", "Omer count", "Day 1–49 between Pesach and Shavuot.")
                 flag("rosh_chodesh", "Rosh Chodesh", "The 30th of a month and the 1st of the next.")
                 flag("daf_yomi", "Daf Yomi", "Today's daf in the Babylonian Talmud cycle — a banner every day.")
-            } } header: { FoldHeader("occ.Weekly", label: "Jewish weekly extras") }
+            } } header: { FoldHeader("occ.Weekly", label: "Jewish weekly extras") } }
 
             Section { if fold.isOpen("occ.Other") {
                 Picker("National holidays", selection: Binding(
@@ -428,11 +429,11 @@ struct OccasionsSettingsView: View {
             } } header: { FoldHeader("occ.Other", label: "Other calendars") }
 
             Section { if fold.isOpen("occ.Named") {
-                byName("jewish", "Jewish days", "Hebrew dates (“12 Adar”), holidays, erev / motzei, Rosh Chodesh, “the first night of Chanukah”, Shabbat.")
+                if settings.jewishFeatures { byName("jewish", "Jewish days", "Hebrew dates (“12 Adar”), holidays, erev / motzei, Rosh Chodesh, “the first night of Chanukah”, Shabbat.") }
                 byName("christian", "Christian days", "Easter and the dates that move with it.")
                 byName("islamic", "Islamic days", "Eid al-Fitr, Eid al-Adha, Ramadan … (expected dates).")
                 byName("mine", "My occasions", "Your own birthdays, anniversaries and yahrzeits — “on Dana's birthday”.")
-                Button {
+                if settings.jewishFeatures { Button {
                     Task {
                         let n = (try? await api.vocabAddPresets(["chagim", "hebrew_months"])) ?? -1
                         teachNote = n < 0 ? "Couldn't reach \(Hub.the)." : n == 0
@@ -444,13 +445,14 @@ struct OccasionsSettingsView: View {
                         InfoTip("So a misheard “Cheshvan” or “Shavuot” is corrected before it is read.")
                     }
                 }
+                }
                 if let teachNote { Text(teachNote).font(.caption).foregroundColor(.secondary) }
             } } header: { FoldHeader("occ.Named", label: "Days you can say by name") } footer: { if fold.isOpen("occ.Named") {
                 Text("“Dinner on erev Pesach”, “brunch on Easter” — booked on that day. Switch a family off and its names are just words again.")
             } }
 
             Section { if fold.isOpen("occ.Colours") {
-                ForEach(styleKinds, id: \.0) { k in
+                ForEach(styleKinds.filter { $0.0 != "jewish" || settings.jewishFeatures }, id: \.0) { k in
                     HStack {
                         ColorPicker(k.1, selection: colourBinding(k.0), supportsOpacity: false)
                     }

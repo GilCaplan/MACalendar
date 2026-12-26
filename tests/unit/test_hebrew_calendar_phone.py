@@ -1,4 +1,4 @@
-"""The phone's Jewish calendar and Shabbat times agree with the Mac's.
+"""The phone's Hebrew calendar and Shabbat times agree with the Mac's.
 
 A phone with no Mac (DEVQA Q85) computes holidays and Shabbat / yom tov
 windows itself (`MACalendar-iOS/Engine/HebrewCalendar.swift`), ported from

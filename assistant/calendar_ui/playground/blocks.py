@@ -2469,12 +2469,18 @@ class _Passage(QWidget):
         self._hold.setSingleShot(True)
         self._hold.setInterval(self.HOLD_MS)
         self._hold.timeout.connect(self._ask)
-        self.setToolTip("Right-click, or hold, to ask Jude about this passage")
+        from assistant.features.settings import jewish_on
+        self._jude = jewish_on()                      # Settings ▸ "Jewish features"
+        if self._jude:
+            self.setToolTip("Right-click, or hold, to ask Jude about this passage")
 
     def _ask(self):
-        self._on_ask()
+        if self._jude:
+            self._on_ask()
 
     def contextMenuEvent(self, e):                    # noqa: N802 - Qt's name
+        if not self._jude:
+            return
         menu = QMenu(self)
         act = menu.addAction("Ask Jude about this")
         act.setObjectName("pg_pair_ask_jude")

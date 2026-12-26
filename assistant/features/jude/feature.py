@@ -28,3 +28,4 @@ class JudeFeature(Feature):
     pinned = False
     has_mac_panel = False
     default_visible = False
+    jewish = True

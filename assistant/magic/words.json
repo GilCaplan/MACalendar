@@ -300,7 +300,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "leaves"
+   "trail": "leaves",
+   "jewish": true
   },
   {
    "id": "lulav",
@@ -313,7 +314,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "leaves"
+   "trail": "leaves",
+   "jewish": true
   },
   {
    "id": "etrog",
@@ -324,7 +326,8 @@
    ],
    "effect": false,
    "motion": "bounce",
-   "trail": "sparkles"
+   "trail": "sparkles",
+   "jewish": true
   },
   {
    "id": "shofar",
@@ -337,7 +340,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "notes"
+   "trail": "notes",
+   "jewish": true
   },
   {
    "id": "applehoney",
@@ -351,7 +355,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "hearts"
+   "trail": "hearts",
+   "jewish": true
   },
   {
    "id": "menorah",
@@ -365,7 +370,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "stars"
+   "trail": "stars",
+   "jewish": true
   },
   {
    "id": "dreidel",
@@ -376,7 +382,8 @@
    ],
    "effect": false,
    "motion": "run",
-   "trail": "sparkles"
+   "trail": "sparkles",
+   "jewish": true
   },
   {
    "id": "mask",
@@ -388,7 +395,8 @@
    ],
    "effect": false,
    "motion": "zigzag",
-   "trail": "stars"
+   "trail": "stars",
+   "jewish": true
   },
   {
    "id": "grogger",
@@ -401,7 +409,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "notes"
+   "trail": "notes",
+   "jewish": true
   },
   {
    "id": "hamantasch",
@@ -414,7 +423,8 @@
    ],
    "effect": false,
    "motion": "bounce",
-   "trail": "sparkles"
+   "trail": "sparkles",
+   "jewish": true
   },
   {
    "id": "matzah",
@@ -429,7 +439,8 @@
    ],
    "effect": false,
    "motion": "flyBy",
-   "trail": "sparkles"
+   "trail": "sparkles",
+   "jewish": true
   },
   {
    "id": "candles",
@@ -442,7 +453,8 @@
    ],
    "effect": false,
    "motion": "pop",
-   "trail": "stars"
+   "trail": "stars",
+   "jewish": true
   },
   {
    "id": "challah",
@@ -454,7 +466,8 @@
    ],
    "effect": false,
    "motion": "bounce",
-   "trail": "sparkles"
+   "trail": "sparkles",
+   "jewish": true
   },
   {
    "id": "torah",
@@ -468,7 +481,8 @@
    ],
    "effect": false,
    "motion": "run",
-   "trail": "stars"
+   "trail": "stars",
+   "jewish": true
   },
   {
    "id": "dumbbell",

@@ -49,7 +49,7 @@ struct EggFestivalSection: View {
     @ObservedObject private var fold = SettingsFold.shared
 
     var body: some View {
-        Section { if fold.isOpen("egg.Festivals") {
+        if UserDefaults.standard.object(forKey: "jewishFeatures") as? Bool != false { Section { if fold.isOpen("egg.Festivals") {
             Toggle("Jewish festivals", isOn: $store.settings.jewish)
             if store.settings.jewish {
                 Toggle("Their words only in their season", isOn: $store.settings.jewishInSeason)
@@ -67,6 +67,6 @@ struct EggFestivalSection: View {
             Text("Sukkah, lulav and etrog; shofar and apple and honey; menorah and dreidel; mask, grogger and "
                  + "hamantasch; matzah; Shabbat candles and challah; a Torah. On festival days the app greets you "
                  + "once, and a small figure by the calendar's title plays it again when tapped.")
-        } }
+        } } }
     }
 }

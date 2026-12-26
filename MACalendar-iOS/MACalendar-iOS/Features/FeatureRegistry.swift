@@ -64,6 +64,8 @@ struct Feature: Identifiable {
     /// and adopting it is what kept the tab hidden. Its default may differ
     /// from the Mac's for the same reason.
     let perDevice: Bool
+    /// Goes with Settings ▸ "Jewish features", whatever its own switch says.
+    let jewish: Bool
     /// The tab's content. `AnyView` because the seven have nothing in common
     /// but being views, and the shell must not learn which is which.
     let make: () -> AnyView
@@ -72,7 +74,7 @@ struct Feature: Identifiable {
 
     init(name: String, label: String, icon: String, order: Int,
          pinned: Bool = false, defaultVisible: Bool = true,
-         note: String? = nil, needsMac: Bool = false, perDevice: Bool = false,
+         note: String? = nil, needsMac: Bool = false, perDevice: Bool = false, jewish: Bool = false,
          make: @escaping () -> AnyView) {
         self.name = name
         self.label = label
@@ -83,6 +85,7 @@ struct Feature: Identifiable {
         self.note = note
         self.needsMac = needsMac
         self.perDevice = perDevice
+        self.jewish = jewish
         self.make = make
     }
 }
@@ -134,7 +137,7 @@ enum FeatureRegistry {
         Feature(name: "jude", label: "MACJude", icon: "books.vertical",
                 order: 60,
                 note: "Needs Jude on \(Hub.the); the tab says how.",
-                needsMac: true, perDevice: true,
+                needsMac: true, perDevice: true, jewish: true,
                 make: { AnyView(JudeView()) }),
         // A conversation about your own data (T25), drawn from its shipped
         // description; the hub's model answers, so it needs the Mac.
@@ -252,6 +255,7 @@ final class FeatureVisibility: ObservableObject {
 
     func isVisible(_ feature: Feature) -> Bool {
         if feature.needsMac && FeatureRegistry.phoneOnly { return false }
+        if feature.jewish && UserDefaults.standard.object(forKey: AppSettings.jewishKey) as? Bool == false { return false }
         return feature.pinned || (map[feature.name] ?? feature.defaultVisible)
     }
 
