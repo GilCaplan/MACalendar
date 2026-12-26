@@ -395,3 +395,17 @@ def test_tomorrow_and_the_day_after(say, fresh_calendar):
 def test_a_series_said_as_one(said, read):
     from assistant.engine.ingest.repair import repair_command_frames
     assert repair_command_frames(said) == read
+
+
+def test_short_words_after_a_booking(say, fresh_calendar):
+    say("call dana tomorrow at 3")
+    assert name_it("with ruth too") == "add ruth to call dana"          # refused by name, with how to do it
+    say("at her office")
+    say("for two hours")
+    one, = fresh_calendar.search_events("dana")
+    assert (one["location"], one["start_time"], one["end_time"]) == ("her office", "15:00", "17:00")
+    say("same on tuesday")
+    assert ("2026-12-29", "15:00") in _at(fresh_calendar, "dana")
+    from assistant.engine.ingest.repair import is_ignorable, repair_command_frames
+    assert not is_ignorable("undo") and repair_command_frames("undo") == "undo that"
+    assert not fresh_calendar.get_todos()

@@ -288,6 +288,7 @@ _FRAME_REPAIRS = [
     (re.compile(rf"^\s*(?!{_ASKS})(?:(?:the|my)\s+)?([^,;:.?!]+?)\s+is\s+(?:now\s+)?every\s+({_A_DAY})((?:\s+at\s+{_DIGIT_HOUR})?)\s+(?:from\s+now\s+on|now)[\s.!]*$", re.I), r"move every \1 to \2\3"),
     (re.compile(r"^\s*(?:please\s+)?(?:stop|end)\s+(?:the\s+|my\s+)?([^,;:.?!]+?)\s+series[\s.!]*$", re.I), r"delete the \1 series"),
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+is\s+due\s+((?:on\s+)?(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)\s+of\s+(?:every|each|the)\s+month|every\s+\w+)[\s.!]*$", re.I), r"add a task \1 \2"),
+    (re.compile(r"^\s*(?:please\s+)?undo[\s.!]*$", re.I), "undo that"),
     # both ends said: only the first was kept, and "start at 4 and end at 6" booked an event called "end"
     (re.compile(rf"^\s*(?:please\s+)?(?:make|have|let)\s+((?:the|my)\s+[^,;:.?!]+?)\s+(?:start|begin)\s+at\s+({_DIGIT_HOUR})\s+and\s+(?:end|finish)\s+at\s+({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
     (re.compile(rf"^\s*(?:please\s+)?(?:move|change|shift|reschedule)\s+(?!(?:it|this|that|them)\b)([^,;:.?!]+?)\s+to\s+(?:from\s+)?({_DIGIT_HOUR})\s*(?:to|until|till|-)\s*({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
@@ -814,6 +815,8 @@ def is_trivial_transcript(text: str) -> bool:
     words = [w for w in re.findall(r"[a-z0-9']+", (text or "").lower()) if w]
     if not words:
         return True
+    if words[-1] == "undo":
+        return False            # answered, that it cannot
     meaningful = [w for w in words if w not in _FILLER and len(w) > 1]
     # One meaningful word is an instruction only if it names something to do,
     # and by this point the stop words are already gone — so it does not.
