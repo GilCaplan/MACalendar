@@ -13,6 +13,7 @@ from assistant.hebrew_calendar import (
     _shift_yom_hazikaron_atzmaut,
     enumerate_holidays,
     hebrew_day_label,
+    hebrew_month_name,
     hebrew_month_year_string,
 )
 
@@ -32,6 +33,11 @@ def test_hebrew_day_label_non_first_day_is_just_the_day():
     assert label == "י״ד"
 
 
+def test_hebrew_month_name():
+    assert hebrew_month_name(datetime.date(2026, 12, 13)) == "טבת"
+    assert hebrew_month_name(datetime.date(2026, 4, 1)) == "ניסן"
+
+
 def test_hebrew_month_year_string():
     result = hebrew_month_year_string(datetime.date(2026, 4, 1))
     assert "ניסן" in result
@@ -43,12 +49,14 @@ def test_hebrew_month_year_string():
 
 def test_functions_never_raise_at_date_min():
     hebrew_day_label(datetime.date.min)
+    hebrew_month_name(datetime.date.min)
     hebrew_month_year_string(datetime.date.min)
     enumerate_holidays(datetime.date.min, datetime.date.min + datetime.timedelta(days=2))
 
 
 def test_functions_never_raise_at_date_max():
     hebrew_day_label(datetime.date.max)
+    hebrew_month_name(datetime.date.max)
     hebrew_month_year_string(datetime.date.max)
     enumerate_holidays(datetime.date.max - datetime.timedelta(days=2), datetime.date.max)
 

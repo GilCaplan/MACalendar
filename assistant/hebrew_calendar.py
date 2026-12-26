@@ -80,6 +80,14 @@ def hebrew_day_label(date: datetime.date) -> str:
         return ""
 
 
+def hebrew_month_name(date: datetime.date) -> str:
+    """Hebrew month name alone (e.g. "טבת") for a date, or "" on failure."""
+    try:
+        return HebrewDate.from_pydate(date).month_name(hebrew=True)
+    except Exception:
+        return ""
+
+
 def hebrew_month_year_string(date: datetime.date) -> str:
     """Hebrew month + year (no day) — e.g. "תמוז תשפ״ו" — for view titles."""
     try:

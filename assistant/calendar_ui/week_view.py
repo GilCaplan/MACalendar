@@ -32,7 +32,12 @@ from assistant.calendar_ui import holy_times
 from assistant.calendar_ui import view_prefs as _vp
 from assistant.calendar_ui.month_view import HolidayBanner
 from assistant.calendar_ui.styles import GRAY_BORDER, GRAY_DARK, GRAY_TEXT, WEEKEND_BG, WHITE
-from assistant.hebrew_calendar import enumerate_holidays, hebrew_day_label
+from assistant.hebrew_calendar import (
+    enumerate_holidays,
+    hebrew_day_label,
+    hebrew_month_name,
+    hebrew_month_year_string,
+)
 
 HOUR_HEIGHT = 48       # px per hour at full size (also the ceiling when compressing)
 MIN_HOUR_HEIGHT = 22   # px per hour floor before the view falls back to scrolling
@@ -684,7 +689,7 @@ class WeekView(QWidget):
         self._header = QWidget()
         self._header.setFixedHeight(48)
         self._header_layout = QGridLayout(self._header)
-        self._header_layout.setContentsMargins(LABEL_WIDTH, 0, 0, 0)
+        self._header_layout.setContentsMargins(0, 4, 0, 4)
         self._header_layout.setSpacing(0)
         layout.addWidget(self._header)
 
@@ -1001,25 +1006,58 @@ class WeekView(QWidget):
 
         # Settings ▸ Appearance ▸ Days in Week: a hidden day gets no column;
         # stretches from a wider week are cleared or they leave empty space.
-        for lay in (self._header_layout, self._col_layout, self._allday_layout):
+        # Header col 0 is the row-label gutter; days sit in cols 1..7.
+        for k in range(8):
+            self._header_layout.setColumnStretch(k, 0)
+        for lay in (self._col_layout, self._allday_layout):
             for k in range(7):
                 lay.setColumnStretch(k, 0)
+        self._header_layout.setColumnMinimumWidth(0, LABEL_WIDTH)
         today = datetime.date.today()
         shown = [self._week_start + datetime.timedelta(days=k) for k in range(7)]
         shown = [d for d in shown if _vp.shows(d)]
-        tallest = 48
+
+        dark = _styles._dark
+        text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
+        text_main = _styles.D_GRAY_DARK if dark else GRAY_DARK
+        show_hebrew = bool(self._hebrew_config and self._hebrew_config.display_mode != "english")
+
+        # Left-gutter row labels so each header row states what it shows
+        # (weekday / English month / Hebrew month), avoiding mistaking the
+        # Hebrew day-of-month gematria (e.g. ג׳–ט׳) for weekday names.
+        def _gutter_label(text: str, tooltip: str, font_px: int) -> QLabel:
+            lbl = QLabel(text)
+            lbl.setFixedWidth(LABEL_WIDTH)
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl.setToolTip(tooltip)
+            lbl.setStyleSheet(
+                f"font-size: {font_px}px; color: {text2}; font-weight: 600;"
+            )
+            return lbl
+
+        eng_months = list(dict.fromkeys(d.strftime("%b").upper() for d in shown))
+        eng_full = " / ".join(dict.fromkeys(d.strftime("%B %Y") for d in shown))
+        eng_text = "\n".join(eng_months)
+
+        row_heights = [0, 0] + ([0] if show_hebrew else [])
+        gutter_items: list[tuple[int, QLabel]] = [
+            (0, _gutter_label("DAY", "Day of week", 9)),
+            (1, _gutter_label(eng_text, eng_full, 9)),
+        ]
+        if show_hebrew:
+            heb_months = [m for m in dict.fromkeys(hebrew_month_name(d) for d in shown) if m]
+            heb_full = " / ".join(
+                m for m in dict.fromkeys(hebrew_month_year_string(d) for d in shown) if m
+            )
+            heb_text = "\n".join(heb_months)
+            gutter_items.append((2, _gutter_label(heb_text, heb_full, 9)))
+
+        for r, glbl in gutter_items:
+            self._header_layout.addWidget(glbl, r, 0)
+            row_heights[r] = max(row_heights[r], glbl.sizeHint().height())
+
         for i, date in enumerate(shown):
             is_today = date == today
-
-            # Header cell
-            header_cell = QWidget()
-            header_layout = QVBoxLayout(header_cell)
-            header_layout.setContentsMargins(0, 4, 0, 4)
-            header_layout.setSpacing(0)
-
-            dark = _styles._dark
-            text2 = _styles.D_GRAY_TEXT if dark else GRAY_TEXT
-            text_main = _styles.D_GRAY_DARK if dark else GRAY_DARK
 
             day_name = QLabel(date.strftime("%a").upper())
             day_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1034,21 +1072,19 @@ class WeekView(QWidget):
             else:
                 day_num.setStyleSheet(f"font-size: 22px; font-weight: 300; color: {text_main};")
 
-            header_layout.addWidget(day_name)
-            header_layout.addWidget(day_num)
+            self._header_layout.addWidget(day_name, 0, i + 1)
+            self._header_layout.addWidget(day_num, 1, i + 1)
+            row_heights[0] = max(row_heights[0], day_name.sizeHint().height())
+            row_heights[1] = max(row_heights[1], day_num.sizeHint().height())
 
-            if self._hebrew_config and self._hebrew_config.display_mode != "english":
+            if show_hebrew:
                 hebrew_lbl = QLabel(hebrew_day_label(date))
                 hebrew_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 hebrew_lbl.setStyleSheet(f"font-size: 10px; color: {text2};")
-                header_layout.addWidget(hebrew_lbl)
+                self._header_layout.addWidget(hebrew_lbl, 2, i + 1)
+                row_heights[2] = max(row_heights[2], hebrew_lbl.sizeHint().height())
 
-            self._header_layout.addWidget(header_cell, 0, i)
-            self._header_layout.setColumnStretch(i, 1)
-            # The row is as tall as its tallest cell: a fixed 48px squeezed the
-            # date when the Hebrew line showed or the fonts ran larger (Linux).
-            tallest = max(tallest, header_cell.sizeHint().height())
-            self._header.setFixedHeight(tallest)
+            self._header_layout.setColumnStretch(i + 1, 1)
 
             # Day column
             col = DayColumn(date)
@@ -1070,6 +1106,11 @@ class WeekView(QWidget):
             self._allday_layout.addWidget(allday_cell, 0, i)
             self._allday_layout.setColumnStretch(i, 1)
             self._allday_cells.append(allday_cell)
+
+        # The row is as tall as its tallest cell per row (+ top/bottom margin):
+        # a fixed 48px squeezed the date when the Hebrew line showed or the
+        # fonts ran larger (Linux).
+        self._header.setFixedHeight(max(48, sum(row_heights) + 8))
 
         self.refresh()
         self._apply_theme_styles()
