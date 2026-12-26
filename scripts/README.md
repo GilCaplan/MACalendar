@@ -15,6 +15,7 @@ Scripts that are no longer used are kept at the tag `engine-lab-2026-12`
 |---|---|
 | `run_tests.sh` | the whole suite the way CI runs it; `PART=core\|ui\|phone\|mac`, `SHARD=i/N` |
 | `check_installer.sh` | the installer's fast check, under a minute |
+| `install_test.sh` | a real install in a clean container (or here, in a scratch home), without the big model |
 | `ios_launch_check.sh` | builds the phone app for the simulator and opens it twice (Mac) |
 | `offline_sync_check.sh` | the phone's offline, then reconnect, cycle against a real Mac |
 | `engine_stage_check.py` | one engine stage in isolation, against the local model |

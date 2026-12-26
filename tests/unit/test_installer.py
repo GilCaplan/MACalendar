@@ -2,7 +2,8 @@
 
 Planned, not run: every test drives ``install/install.py`` in dry-run (or
 calls its pure pieces), so nothing is cloned, installed or written outside
-tmp_path. The real run is a manual step, recorded in the commit that ships it.
+tmp_path. The REAL install is ``scripts/install_test.sh``, in clean containers
+every week (.github/workflows/install.yml).
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ def inst():
     return mod
 
 
-def _plan(inst, tmp_path, system, *extra, uv=None):
+def _plan(inst, tmp_path, system, *extra, uv="/opt/uv/uv"):
     args = inst.parse(["--dry-run", "--root", str(tmp_path / "root"), "--no-launch", *extra])
     i = inst.Installer(args, system=system)
     i.find_uv = lambda: uv          # this machine's own uv must not decide the plan
@@ -40,30 +41,29 @@ def _plan(inst, tmp_path, system, *extra, uv=None):
 def test_every_os_gets_the_code_its_packages_and_a_role(inst, tmp_path, system):
     plan = "\n".join(_plan(inst, tmp_path, system, "--no-apps"))
     assert "git clone --depth 1 https://github.com/GilCaplan/MACalendar.git" in plan
-    assert "-m venv" in plan and "pip install -e .[nlp" in plan
     assert "spacy download en_core_web_sm" in plan
     assert "-m assistant.host --role primary" in plan
-    py = "Scripts/python.exe" if system == "Windows" else "bin/python"
-    assert f".venv/{py} -m pip" in plan
-
-
-@pytest.mark.parametrize("system", ["Darwin", "Linux", "Windows"])
-def test_with_uv_the_packages_are_the_lock_and_pip_stays_in_the_venv(inst, tmp_path, system):
-    """uv installs uv.lock's exact versions (what CI tested). The venv is
-    seeded with pip, because spaCy's model download and the scan reader's
-    install run pip inside it, and --inexact keeps what they added."""
-    plan = "\n".join(_plan(inst, tmp_path, system, "--no-apps", uv="/opt/uv/uv"))
-    assert "/opt/uv/uv venv --seed --python" in plan
+    # uv.lock's exact versions (what CI tested), on a Python uv brings: the
+    # system's was too new on Fedora and Arch and too old on Ubuntu 22.04.
+    # The venv is seeded with pip, because spaCy's model and the scan reader
+    # install with it, and --inexact keeps what they added.
+    assert "/opt/uv/uv venv --seed --python-preference only-managed --python 3.12" in plan
     assert "/opt/uv/uv sync --frozen --inexact --extra nlp" in plan
-    assert "pip install -e" not in plan
-    assert "spacy download en_core_web_sm" in plan
     assert ("--extra mlx" in plan) == (system == "Darwin" and inst.platform.machine() == "arm64")
+    py = "Scripts/python.exe" if system == "Windows" else "bin/python"
+    assert f".venv/{py} -m spacy" in plan
 
 
-def test_no_uv_means_pip_even_when_uv_is_here(inst, tmp_path, monkeypatch):
-    args = inst.parse(["--dry-run", "--root", str(tmp_path / "root"), "--no-uv"])
-    monkeypatch.setattr(inst.shutil, "which", lambda name: "/opt/uv/uv")
-    assert inst.Installer(args, system="Linux").find_uv() is None
+def test_uv_is_fetched_when_it_is_missing(inst, tmp_path):
+    plan = _plan(inst, tmp_path, "Linux", "--no-apps", "--no-model", uv=None)
+    assert "https://astral.sh/uv/install.sh" in " ".join(plan)
+    assert "winget install -e --id astral-sh.uv" in " ".join(_plan(inst, tmp_path, "Windows", "--no-apps", uv=None))
+
+
+def test_the_installer_runs_on_the_oldest_python_a_supported_system_has():
+    """A Mac's command-line tools bring 3.9, Ubuntu 22.04 has 3.10; the app's
+    own Python comes later."""
+    ast.parse((INSTALL / "install.py").read_text(), feature_version=(3, 9))
 
 
 def test_the_lock_is_committed_and_names_every_dependency():
@@ -84,7 +84,7 @@ def test_everything_goes_in_one_folder(inst, tmp_path):
     for step in plan:
         paths = re.findall(r"(/\S+)", step)
         for p in paths:
-            if p.startswith(("/opt/", "/usr/", "/bin/")) or "github.com" in p or p == "/c":
+            if p.startswith(("/opt/", "/usr/", "/bin/")) or "://" in step or p == "/c":
                 continue
             assert p.startswith(root) or p.startswith(sys.executable), (step, p)
 
@@ -155,14 +155,6 @@ def test_one_script_for_mac_and_linux_detects_which():
     assert path.stat().st_mode & 0o111, "executable"
 
 
-def test_the_mac_double_click_file_runs_the_same_script():
-    path = INSTALL / "install-macalendar-mac.command"
-    assert subprocess.run(["bash", "-n", str(path)]).returncode == 0
-    text = path.read_text()
-    assert "install-macalendar.sh" in text and "MACALENDAR_INSTALLER_FILE" in text
-    assert path.stat().st_mode & 0o111
-
-
 def test_the_windows_stage_one_hands_over(tmp_path):
     text = (INSTALL / "install-macalendar-windows.ps1").read_text()
     assert "winget install" in text and "install\\install.py" in text
@@ -178,8 +170,7 @@ def test_the_readme_points_at_files_that_exist():
     readme = (ROOT / "README.md").read_text()
     for url in re.findall(r"https://raw\.githubusercontent\.com/GilCaplan/MACalendar/main/(\S+?)[)`\s|]", readme):
         assert (ROOT / url).exists(), url
-    for f in ("install-macalendar.sh", "install-macalendar-mac.command",
-              "install-macalendar-windows.ps1"):
+    for f in ("install-macalendar.sh", "install-macalendar-windows.ps1", "INSTALL.md"):
         assert f in readme
 
 
@@ -190,15 +181,57 @@ def test_every_option_the_agent_guide_names_exists(inst):
     renamed would fail its install with a usage error."""
     guide = (INSTALL / "FOR_AI_AGENTS.md").read_text()
     named = set(re.findall(r"`(--[a-z-]+)", guide)) | set(re.findall(r" (--[a-z-]+)", guide))
-    named -= {"--depth", "--ff-only"}                        # git's, not ours
+    named -= {"--apply"}                                     # assistant.sync's, not ours
     real = {a for act in inst.parse([])._get_kwargs() for a in [f"--{act[0].replace('_', '-')}"]}
     assert named and named <= real, named - real
 
 
-def test_the_install_guides_link_to_files_that_exist():
-    for doc in (ROOT / "INSTALL.md", INSTALL / "FOR_AI_AGENTS.md"):
-        for target in re.findall(r"\]\(((?!https?:|#)[^)#]+)", doc.read_text()):
-            assert (doc.parent / target).resolve().exists(), (doc.name, target)
+def _anchors(doc: Path) -> set[str]:
+    """The anchors GitHub gives a page's headings."""
+    heads = re.findall(r"^#+ +(.+)$", re.sub(r"```.*?```", "", doc.read_text(), flags=re.S), re.M)
+    return {re.sub(r"[^\w\- ]", "", h.lower()).strip().replace(" ", "-") for h in heads}
+
+
+GUIDES = [ROOT / "INSTALL.md", INSTALL / "FOR_AI_AGENTS.md", ROOT / "README.md", ROOT / "STATUS.md",
+          ROOT / "DOCUMENTATION" / "SYSTEM_IPHONE.md"]
+
+
+@pytest.mark.parametrize("doc", GUIDES, ids=lambda d: d.name)
+def test_every_link_and_anchor_in_the_guides_leads_somewhere(doc):
+    text = re.sub(r"```.*?```", "", doc.read_text(), flags=re.S)
+    for target, anchor in re.findall(r"\]\(((?!https?:|mailto:)[^)#\s]*)(?:#([^)\s]+))?\)", text):
+        page = (doc.parent / target).resolve() if target else doc
+        assert page.exists(), (doc.name, target)
+        if anchor and page.suffix == ".md":
+            assert anchor in _anchors(page), (doc.name, f"{target}#{anchor}")
+
+
+def test_every_command_the_guides_quote_exists(inst):
+    """A script, module or installer option named in a guide's code: renamed in
+    the code alone, it would fail for the person who pastes it."""
+    options = {a for act in inst.parse([])._get_kwargs() for a in [f"--{act[0].replace('_', '-')}"]}
+    for doc in GUIDES[:3]:
+        code = "\n".join(re.findall(r"```.*?```|`[^`\n]+`", doc.read_text(), flags=re.S))
+        for path in re.findall(r"\b((?:install|scripts)/[\w.-]+\.(?:py|sh|ps1))\b", code):
+            assert (ROOT / path).exists(), (doc.name, path)
+        for mod in re.findall(r"-m (assistant[\w.]*|scripts[\w.]*)", code):
+            base = ROOT / mod.replace(".", "/")
+            assert base.with_suffix(".py").exists() or (base / "__main__.py").exists(), (doc.name, mod)
+        for tail in re.findall(r"install\.py\"?((?: +(?:--[a-z-]+|[\w|~/.:]+))+)", code):
+            assert set(re.findall(r"--[a-z-]+", tail)) <= options, (doc.name, tail)
+
+
+def test_one_place_for_installing():
+    """INSTALL.md holds the commands and the requirements; the other pages
+    point to it. The one line stands in the README too, and nowhere else."""
+    one_line = "install/install-macalendar.sh | bash"
+    for doc in (ROOT / "STATUS.md", ROOT / "DOCUMENTATION" / "SYSTEM_IPHONE.md",
+                ROOT / "DOCUMENTATION" / "FEATURES.md"):
+        assert one_line not in doc.read_text(), doc.name
+    for doc in (ROOT / "README.md", INSTALL / "FOR_AI_AGENTS.md", ROOT / "DOCUMENTATION" / "SYSTEM_IPHONE.md"):
+        assert "INSTALL.md" in doc.read_text(), doc.name
+    phone = (ROOT / "MACalendar-iOS/MACalendar-iOS/Views/SetupGuideView.swift").read_text()
+    assert one_line in phone and "blob/main/INSTALL.md" in phone
 
 
 def test_the_check_is_valid_python_and_a_dry_run_passes_it(inst, tmp_path):
@@ -373,22 +406,27 @@ def test_windows_desktop_shortcuts_when_asked(inst, tmp_path):
     assert sum("Start Menu" in step for step in plan) == 3
 
 
+def _tidy(i):
+    i.delete_file = i.may_delete_file()         # asked with the other questions
+    i.tidy_up()
+
+
 def test_the_downloaded_installer_is_offered_for_deletion(inst, tmp_path):
-    f = tmp_path / "Downloads" / "install-macalendar-mac.command"
+    f = tmp_path / "Downloads" / "install-macalendar.sh"
     f.parent.mkdir()
     f.write_text("#!/bin/bash\n")
-    _installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(f)).tidy_up()
+    _tidy(_installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(f)))
     assert not f.exists(), "--yes takes the default: delete it"
 
 
 def test_only_the_downloaded_installer_is_ever_deleted(inst, tmp_path):
     other = tmp_path / "notes.txt"
     other.write_text("x")
-    _installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(other)).tidy_up()
+    _tidy(_installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(other)))
     inside = tmp_path / "root" / "MACalendar" / "install" / "install-macalendar.sh"
     inside.parent.mkdir(parents=True)
     inside.write_text("x")
-    _installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(inside)).tidy_up()
+    _tidy(_installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(inside)))
     assert other.exists() and inside.exists()
 
 
@@ -537,7 +575,7 @@ def test_a_file_inside_any_git_checkout_is_never_deleted(inst, tmp_path):
     src.parent.mkdir(parents=True)
     (tmp_path / "somerepo" / ".git").mkdir()
     src.write_text("x")
-    _installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(src)).tidy_up()
+    _tidy(_installer(inst, tmp_path, "Darwin", "--yes", "--installer-file", str(src)))
     assert src.exists()
 
 
@@ -610,5 +648,241 @@ def test_the_install_check_names_a_model_that_does_not_load(inst, monkeypatch):
     good, detail = ns["engine_models"]()
     assert not good
     assert "event labels" in detail and "task labels" in detail and "kind router" in detail
-    assert "pip install -e ." in detail
+    assert "uv sync --frozen" in detail
     assert 'check("the engine\'s models", engine_models)' in src
+
+
+# -- one main device; every question first; "Installed" only when it is -----------
+
+def _answers(inst, monkeypatch, i, *lines):
+    """Drive the questions as a person at a keyboard; the prompts come back."""
+    asked, lines = [], iter(lines)
+    monkeypatch.setattr(inst.Installer, "quiet", False)
+    monkeypatch.setattr(inst, "_input", lambda p: asked.append(p.strip()) or next(lines, ""))
+    i.questions()
+    return asked
+
+
+def test_a_first_computer_is_the_main_device_and_everything_is_asked_at_once(inst, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(inst, "main_device_nearby", lambda: "")
+    i = _installer(inst, tmp_path, "Linux")
+    asked = _answers(inst, monkeypatch, i)
+    assert i.this_role == "primary" and not i.a.hub and i.login
+    assert len(asked) == 5, asked            # name, main device, Jude, icons, login
+    said = capsys.readouterr().out
+    assert "Is this your main device?" in said and "GB" in said and "minutes" in said
+    src = (INSTALL / "install.py").read_text()
+    main = src[src.index("    def main(self)"):src.index("def unfinished(")]
+    assert main.index("self.questions()") < main.index("self.tools()") < main.index("self.packages()")
+
+
+def test_a_second_main_device_never_happens_by_accident(inst, tmp_path, monkeypatch):
+    near = "http://192.0.2.7:8080"
+    monkeypatch.setattr(inst, "main_device_nearby", lambda: near)
+    i = _installer(inst, tmp_path, "Linux")
+    _answers(inst, monkeypatch, i, "")                      # Enter all the way
+    assert i.this_role == "primary" and i.a.hub == near, "it joins the one that is there"
+    i = _installer(inst, tmp_path, "Linux")
+    _answers(inst, monkeypatch, i, "", "1", "")             # "yes, main": asked again, default no
+    assert i.a.hub == near
+    monkeypatch.setattr(inst.Installer, "quiet", True)
+    with pytest.raises(SystemExit, match="main device already answers"):
+        _installer(inst, tmp_path, "Linux", "--yes").questions()
+
+
+def test_an_update_asks_nothing_and_keeps_the_role(inst, tmp_path, monkeypatch):
+    state = tmp_path / "host.json"
+    state.write_text('{"role": "helper"}')
+    monkeypatch.setenv("MACALENDAR_HOST_STATE", str(state))
+    i = _installer(inst, tmp_path, "Linux")
+    i.state = "update"
+    assert _answers(inst, monkeypatch, i) == [] or i.desktop_icons is False
+    assert i.this_role == "helper" and not i.login
+
+
+def test_a_new_computer_that_joins_only_takes(inst, tmp_path, monkeypatch):
+    """`sync reconcile` sends what is here as well, and a new calendar's
+    ready-made tags then overwrote the main device's colours."""
+    from assistant.db import CalendarDB
+    from assistant.sync.replica import Replica
+    monkeypatch.setenv("HOME", str(tmp_path))               # a computer with no calendar yet
+    plan = "\n".join(_plan(inst, tmp_path, "Linux", "--no-apps", "--no-model", "--hub", "192.0.2.7:8080"))
+    assert ".pull()" in plan and "reconcile" not in plan and "http://192.0.2.7:8080" in plan
+    sent = []
+
+    def hub(method, path, body):
+        sent.append(method)
+        return {"snapshot": True, "tables": {"todo_tags": []}, "cursor": 4, "layout": ""}
+    r = Replica(CalendarDB(str(tmp_path / "new.db")).path, "new", hub)
+    r.pull()
+    assert sent == ["GET"] and r.cursor() == 4 and r.pending() == 0
+
+
+def test_a_helper_downloads_only_the_language_model(inst, tmp_path):
+    plan = "\n".join(_plan(inst, tmp_path, "Linux", "--no-apps", "--role", "helper"))
+    assert "pull" in plan
+    assert not re.search(r"speech_model|translate\.ocr|download https", plan)
+
+
+def test_installed_is_said_only_when_the_check_passed(inst, tmp_path, monkeypatch, capsys):
+    i = _installer(inst, tmp_path, "Linux", "--yes", "--role", "primary", "--no-apps", "--no-autostart")
+    for step in ("code", "tools", "packages", "settings", "role", "speech", "models", "photo_data",
+                 "scan_data", "remember"):
+        monkeypatch.setattr(i, step, lambda *a: None)
+    i.failed = [("the language model", "run: ollama pull x"), ("speech", "again")]
+    monkeypatch.setattr(i, "verify", lambda: False)
+    with pytest.raises(SystemExit) as stop:
+        i.main()
+    assert "Not finished: the language model (and 1 more" in str(stop.value)
+    assert "Do this: run: ollama pull x." in str(stop.value)
+    assert "Installed" not in capsys.readouterr().out
+
+
+def test_the_mac_server_is_opened_from_the_folder_the_person_chose(inst, tmp_path, monkeypatch):
+    i = _installer(inst, tmp_path, "Darwin", "--apps-dir", str(tmp_path / "Mine"), "--yes")
+    i.a.no_launch = False
+    i.choose_icons()
+    (tmp_path / "Mine" / "MACalendar Server.app").mkdir(parents=True)
+    monkeypatch.setattr(i, "run", lambda cmd, **k: i.plan.append(" ".join(map(str, cmd))))
+    i.launch()
+    assert i.plan == [f"open -a {tmp_path / 'Mine' / 'MACalendar Server.app'}"]
+
+
+def test_a_new_mac_hears_on_its_graphics_chip(inst, tmp_path, monkeypatch):
+    i = _installer(inst, tmp_path, "Darwin")
+    i.repo.mkdir(parents=True)
+    shutil.copy(ROOT / "config.example.yaml", i.repo)
+    monkeypatch.setattr(i, "apple_chip", lambda: True)
+    i.settings()
+    from assistant.config import load_config
+    assert load_config(str(i.repo / "config.yaml")).stt_engine == "mlx"
+
+
+def test_without_its_package_the_mac_speech_engine_falls_back(monkeypatch):
+    import importlib.util
+
+    from assistant import stt
+    from assistant.config import load_config
+    cfg = load_config(str(ROOT / "config.example.yaml"))
+    cfg.stt_engine = "mlx"
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name: None)
+    assert not stt._on_apple_chip(cfg)
+
+
+def test_remove_names_everything_and_deletes_nothing_itself(inst, tmp_path, monkeypatch, capsys):
+    """The no-touch rule: the deleting is one line the person pastes."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(inst, "stop_running_server", lambda root: True)
+    _mark(tmp_path)
+    i = _installer(inst, tmp_path, "Linux", "--remove", "--yes")
+    i.repo.mkdir()
+    menu = tmp_path / "home/.local/share/applications"
+    menu.mkdir(parents=True)
+    for name, text in inst.desktop_entries(i.repo, i.venv_python(), "primary", False).items():
+        (menu / name).write_text(text)
+    (menu / "macalendar-hud.desktop").write_text("Path=/somewhere/else\n")
+    i.main()
+    said = capsys.readouterr().out
+    line = next(ln for ln in said.splitlines() if ln.startswith("   rm -rf "))
+    assert str(i.repo) in line and str(menu / "macalendar.desktop") in line
+    assert "macalendar-hud" not in line, "another install's entry"
+    assert ".assistant_tools" not in line and "FOR GOOD" in said
+    assert i.repo.exists() and (menu / "macalendar.desktop").exists()
+
+
+def test_every_download_is_installed_and_checked(inst):
+    """A model or data file fetched by code the installer does not know is
+    missing on a new computer until its first use, or for ever offline. A new
+    file here: give it a step in install.py AND a line in _VERIFY, then add it."""
+    known = {"assistant/stt/__init__.py", "assistant/stt/whisper_stt.py", "assistant/stt/mlx_whisper_stt.py",
+             "assistant/features/translate/ocr.py", "assistant/photos/faces.py", "assistant/photos/objects.py",
+             "assistant/photos/clip.py",
+             "assistant/jude/integration.py",                  # Jude's library: jude_step
+             "assistant/features/translate/terms/build.py"}    # a developer's tool; its lists are committed
+    fetches = re.compile(r"snapshot_download|hf_hub_download|from_pretrained|WhisperModel\(|download_model"
+                         r"|huggingface\.co/|\.onnx\"|/tessdata_")
+    found = {p.relative_to(ROOT).as_posix() for p in (ROOT / "assistant").rglob("*.py")
+             if "experiments" not in p.parts and fetches.search(p.read_text(encoding="utf-8"))}
+    assert found <= known, f"a new download: {sorted(found - known)}"
+    listed = " ".join(f for _, _, files in inst.Installer.PHOTO_DATA for f in files)
+    for p in ("faces", "objects", "clip"):
+        for name in re.findall(r'"([\w.-]+\.onnx)"', (ROOT / f"assistant/photos/{p}.py").read_text()):
+            assert name in listed, name
+    for check in ("speech_model(", "ocr.missing(", "ollama.model", "spacy.load("):
+        assert check in inst._VERIFY, check
+
+
+def test_each_linux_gets_the_same_system_packages():
+    """One list per package manager: a package added to one and not to the
+    others is a system where it stops (Fedora and Arch had no compiler)."""
+    text = (INSTALL / "install-macalendar.sh").read_text()
+    lists = [re.search(rf"\$SUDO .*{pm} .*?</dev/null(.*?)\n  (?:elif|else)", text, re.S).group(1)
+             for pm in ("apt-get install", "dnf install", "pacman -Sy")]
+    for what in ("git", "curl", "python", "gcc", "zstd", "portaudio", "espeak-ng", "xkbcommon", "cursor"):
+        assert all(what in each for each in lists), what
+    assert text.rstrip().endswith("}") and "\n{ " in text, "read whole before it runs"
+
+
+# -- the iPhone and iPad (install-iphone.sh) ----------------------------------------
+
+def _iphone(tmp_path, team, *extra, env=None):
+    return subprocess.run(["bash", str(INSTALL / "install-iphone.sh"), "--team", team, *extra],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                          env=dict(__import__("os").environ, MACALENDAR_IPHONE_COPY=str(tmp_path / "copy"),
+                                   MACALENDAR_AUTORELOAD_HOME=str(tmp_path / "renew"),
+                                   MACALENDAR_AUTORELOAD_AGENTS=str(tmp_path / "agents"),
+                                   HOME=str(tmp_path), **(env or {})))
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="needs rsync")
+def test_the_phone_app_is_renamed_everywhere_in_a_copy_only(tmp_path):
+    before = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "MACalendar-iOS"],
+                            capture_output=True, text=True).stdout
+    r = _iphone(tmp_path, "AB12CD34EF", "--prepare")
+    assert r.returncode == 0, r.stderr
+    ios = tmp_path / "copy" / "MACalendar-iOS"
+    text = {p: p.read_text(errors="replace") for p in ios.rglob("*")
+            if p.suffix in (".pbxproj", ".plist", ".entitlements", ".swift")}
+    assert not [p.name for p, t in text.items() if "com.macalendar.app" in t]
+    new = "com.macalendar.tab12cd34ef"
+    project = next(t for p, t in text.items() if p.suffix == ".pbxproj")
+    assert set(re.findall(r"DEVELOPMENT_TEAM = (\w+)", project)) == {"AB12CD34EF"}
+    assert set(re.findall(r"PRODUCT_BUNDLE_IDENTIFIER = ([\w.]+)", project)) == {new, f"{new}.widgets", f"{new}.uitests"}
+    groups = {m for t in text.values() for m in re.findall(r"group\.[\w.]+macalendar[\w.]*", t)}
+    assert groups == {f"group.{new}"}, "the app, its widgets and the Swift constant share one storage"
+    assert before == subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "MACalendar-iOS"],
+                                    capture_output=True, text=True).stdout
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="needs rsync")
+def test_the_authors_own_team_keeps_the_app_it_has(tmp_path):
+    project = (ROOT / "MACalendar-iOS/MACalendar-iOS.xcodeproj/project.pbxproj").read_text()
+    team = re.search(r"DEVELOPMENT_TEAM = (\w+)", project).group(1)
+    assert _iphone(tmp_path, team, "--prepare").returncode == 0
+    assert (tmp_path / "copy/MACalendar-iOS/MACalendar-iOS.xcodeproj/project.pbxproj").read_text() == project
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="needs rsync")
+def test_the_phone_app_is_built_installed_and_renewed_from_the_copy(tmp_path):
+    """Apple's tools are stand-ins that write down how they were called."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "xcrun").write_text(
+        '#!/bin/bash\necho "xcrun $*" >> "$LOG"\n'
+        'if [ "$3" = devices ] && [ "$4" = --json-output ]; then echo \'{"result": {"devices": [{"identifier": "DEV-1", '
+        '"hardwareProperties": {"deviceType": "iPad", "udid": "UD-1"}, "deviceProperties": {"name": "A tablet"}, '
+        '"connectionProperties": {"pairingState": "paired"}}]}}\' > "$5"; fi\n')
+    (tools / "xcodebuild").write_text('#!/bin/bash\necho "xcodebuild $*" >> "$LOG"\n')
+    (tools / "launchctl").write_text("#!/bin/bash\nexit 0\n")
+    for t in tools.iterdir():
+        t.chmod(0o755)
+    log = tmp_path / "log"
+    r = _iphone(tmp_path, "AB12CD34EF", env={
+        "LOG": str(log), "PATH": f"{tools}:{__import__('os').environ['PATH']}"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    ran = log.read_text()
+    assert f"-project {tmp_path}/copy/MACalendar-iOS" in ran and "id=UD-1" in ran
+    assert "-allowProvisioningUpdates" in ran and "install app --device DEV-1" in ran
+    assert "Installed on A tablet" in r.stdout
+    renew = (tmp_path / "renew" / "config").read_text()
+    assert f'CHECKOUT="{tmp_path}/copy"' in renew and 'DEVICE_ID="DEV-1"' in renew

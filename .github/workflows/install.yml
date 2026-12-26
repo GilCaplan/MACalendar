@@ -1,0 +1,49 @@
+name: Install
+
+# A REAL install on clean machines, once a week and by hand (2026-12-26):
+# test_installer.py plans every system and installs nothing, which is how Fedora
+# and Arch stopped at the packages for months with every test green. Without the
+# big language model. It runs on no pull request, so it never holds one up; a
+# failure is mailed by GitHub to whoever last changed the schedule.
+# INSTALL.md, Developers. By hand on a branch: gh workflow run install.yml --ref BRANCH
+
+on:
+  schedule:
+    - cron: "30 2 * * 0"          # Sunday, 04:30 in Israel (winter)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: install on ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:22.04", "ubuntu:24.04", "fedora:latest", "archlinux:latest"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/install_test.sh ${{ matrix.image }}
+
+  mac:
+    name: install on a Mac
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/install_test.sh --here
+      - name: The phone app, renamed for another team, still builds
+        run: |
+          install/install-iphone.sh --team AB12CD34EF --prepare
+          x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -z "$x" ] || sudo xcode-select -s "$x"
+          cd ~/.macalendar-iphone
+          xcodebuild -project MACalendar-iOS/MACalendar-iOS.xcodeproj -scheme MACalendar-iOS -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > log 2>&1 \
+            || { grep -m5 error: log; exit 1; }
+          app=$(find build/Build/Products -maxdepth 2 -name MACalendar-iOS.app | head -1)
+          for part in "$app" "$app"/PlugIns/*.appex; do
+            /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$part/Info.plist" | tee /dev/stderr | grep -q '^com.macalendar.tab12cd34ef'
+          done
