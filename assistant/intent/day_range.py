@@ -145,7 +145,7 @@ def weekend(today: dt.date) -> tuple[dt.date, dt.date]:
 
 
 _WEEK_OF = re.compile(rf"\bweek\s+of\s+(?:the\s+)?({_DATE}|\d{{1,2}}(?:st|nd|rd|th))\b")
-_WHICH_WEEK = re.compile(rf"\b(first|second|third|fourth|last)\s+week\s+(?:of|in)\s+({_MONTH}|(?:this|next|the)\s+month)\b")
+_WHICH_WEEK = re.compile(rf"\b(first|second|third|fourth|last)\s+(week|weekend)\s+(?:of|in)\s+({_MONTH}|(?:this|next|the)\s+month)\b")
 _A_MONTH = re.compile(rf"\b(?:in|for|during|throughout)\s+(?:all\s+of\s+)?({_MONTH})\b(?!\s+(?:the\s+)?\d)")
 
 
@@ -176,6 +176,9 @@ def _in_a_month(low: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
     if m.re is _A_MONTH:
         return first, last
     n = ("first", "second", "third", "fourth", "last").index(m[1])
+    if m[2] == "weekend":
+        friday = first + dt.timedelta(days=(4 - first.weekday()) % 7 + 7 * n) if n < 4 else last - dt.timedelta(days=(last.weekday() - 5) % 7 + 1)
+        return friday, friday + dt.timedelta(days=1)
     return (last - dt.timedelta(days=6), last) if n == 4 else (first + dt.timedelta(days=7 * n), first + dt.timedelta(days=7 * n + 6))
 
 
