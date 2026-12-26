@@ -1038,7 +1038,7 @@ def _rule_bare_hour_asks_first(state, cfg, item, pairs) -> bool:
     hour = bare_hour_is_ambiguous(item.spoken() or "")
     if hour is None:
         return False
-    if sum(1 for other, _a, _i in pairs if other.intent is not None) != 1:
+    if len(state.items) != 1:         # one still waiting for the model counts: "delete piano and yoga and add gym at 7" asked about the gym and dropped the rest
         return False
     if not state.supports_confirm:
         item.slots["assumed_pm"] = hour       # said in the reply instead
@@ -1071,7 +1071,7 @@ def _rule_interrogative_create_asks_first(state, cfg, item, pairs) -> bool:
         return False
     if not is_interrogative_create(item.text or ""):
         return False
-    if sum(1 for other, _a, _i in pairs if other.intent is not None) != 1:
+    if len(state.items) != 1:
         return False
     item.slots["confirm_create"] = True
     title = (getattr(item.intent, "title", None)

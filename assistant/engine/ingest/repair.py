@@ -559,11 +559,17 @@ _IS_IT_ON = re.compile(rf"^\s*is\s+(?P<what>(?!(?:any|some|every|it\b|that\b|thi
 _AND_INVITE = re.compile(r"^(?P<all>\s*(?:please\s+)?(?:add|book|schedule|create|set\s+up|plan|put)\s+(?!.*\bwith\b)[^,;?]+?),?\s+and\s+(?:also\s+)?invite\s+(?P<who>(?!(?:him|her|them|everyone|people)\b)(?:(?!\b(?:to|for|on|at|if|when|then)\b)[^,;?]){2,40}?)[\s.!]*$", re.I)
 
 
+_A_QUESTION = re.compile(r"^\s*(?:when|what|where|how|is|are|am|do|does|which)\s+\S+\s+\S", re.I)
+
+
 def _asked_of_one(text: str) -> str:
     """"Is physio on monday" is about the physio: it was told today's events. After
     "and", "is monday free" was booked as an event called "Free" (2026-12-26)."""
     if m := _AND_INVITE.match(text):        # it booked "invite noa" at 9 beside the dinner
         return f"{m['all']} with {m['who']}"
+    asked = re.split(r",?\s+and\s+(?=(?:when|what\s+time|where|how\s+long)\s+(?:is|are|does)\b)", text, flags=re.I)
+    if len(asked) > 1 and all(_A_QUESTION.match(a) for a in asked):
+        return "and".join(f'("{_asked_of_one(a)}")' for a in asked)          # "when is physio and when is piano": the first only
     if " and " in text.lower():
         return _AND_IS_FREE.sub(lambda m: f"{m['and']}am I free on {m['day']}", text)
     m = _IS_IT_ON.match(text)

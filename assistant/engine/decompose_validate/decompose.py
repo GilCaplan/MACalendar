@@ -102,6 +102,9 @@ def _strip_reminder_clause(item) -> None:
 _TAKES_AWAY = re.compile(r"^\s*(?:please\s+)?(?:delete|cancel|remove|scrap|erase|rename)\b", re.I)
 
 
+_ASKS_WHEN = re.compile(r"^\s*(?:when|what\s+time|where|how\s+long)\s+(?:is|are|does)\s+(?!there\b|it\b)", re.I)
+
+
 def _no_hour_of_the_next(item) -> None:
     """"Delete piano and add gym on monday at 7am": segmentation gives a last hour to
     every part before it, and the piano was looked for today at 7 and not found
@@ -109,6 +112,8 @@ def _no_hour_of_the_next(item) -> None:
     if item.time and _TAKES_AWAY.match(item.text or "") and re.match(r"today\s+\S", item.time) \
             and not re.search(r"\d|\btoday\b|noon|midnight|o'?clock", item.source or item.text or "", re.I):
         item.time = None
+    if item.time == "today" and _ASKS_WHEN.match(item.text or "") and not re.search(r"\btoday\b", item.source or "", re.I):
+        item.time = None            # "... and when is piano": the day is what is asked
 
 
 def run(state: EngineState, cfg) -> EngineState:
