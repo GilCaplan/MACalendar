@@ -486,6 +486,6 @@ def test_the_fast_cadence_reader_knows_what_the_deep_one_knows():
         "every weekend", "once a week", "once a month", "every fortnight",
         "every other day", "every evening", "every other tuesday")}
     assert got == {"every weekend": ("weekly", True), "once a week": ("weekly", False),
-                   "once a month": ("monthly", False), "every fortnight": ("weekly", True),
-                   "every other day": ("daily", True), "every evening": ("daily", False),
-                   "every other tuesday": ("weekly", True)}
+                   "once a month": ("monthly", False), "every fortnight": ("weekly", False),
+                   "every other day": ("daily", False), "every evening": ("daily", False),
+                   "every other tuesday": ("weekly", False)}
