@@ -665,6 +665,11 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
      "I can't count back from an event yet. Say the day and hour to remind you"),
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
+    # each was booked, or filed as a to-do called by the whole sentence (2026-12-26)
+    (r"invite\s+\S+(?:\s+(?:and\s+)?\S+){0,3}?\s+to\s+(?:the|my|our)\s+(?!.*(?:\d|day\b|tonight|tomorrow|\b(?:next|this)\b))\S", "I can't invite someone to an event by voice. Open it to add them"),
+    (r"split\s+(?:the|my|our)\s+\S.*?\s+(?:into|in)\s+(?:two|three|half|\d)\b(?!.*\b(?:tasks?|to-?dos?|lists?)\b)", "I can't split an event. Add the second one and say when it is"),
+    (r"make\s+(?:the|my|our)?\s*\S+(?:\s+\S+){0,3}?\s+(?:a\s+(?:bit|little)\s+)?(?:earlier|later)\s*[.!]?\s*$", "I need the new time. Say \"move\", its name and the hour"),
+    (r"(?:(?:i['\u2019]?m|i\s+am|we['\u2019]?re|we\s+are)\s+)?running\s+(?:a\s+(?:bit|little)\s+)?late\b(?!.*\b(?:tell|text|call|email|message|let)\b)", "I changed nothing. Say \"move\", its name and the new hour"),
     # what `ingest/follow_up` could not turn into a change: each was a to-do or an
     # event called "it blue", "make it 5", "invite noa to it" (2026-12-26)
     (r"(?:make|set|have)\s+(?:it|that)\s+(?:to\s+)?(?:repeat|recur|daily|weekly|monthly|yearly|every|each)\b", "I can't make it repeat by voice. Open it and set Repeat"),

@@ -108,7 +108,8 @@ def test_urgent_and_finished_are_read_off_the_to_dos(ask, fresh_calendar):
 
 
 @pytest.mark.parametrize("words, told", [
-    ("clear my calendar on sunday", "I delete one event at a time"), ("add a link to the haircut", "can't add that by voice")])
+    ("clear my calendar on sunday", "I delete one event at a time"), ("add a link to the haircut", "can't add that by voice"),
+    ("make piano earlier", "need the new time")])
 def test_what_cannot_be_done_changes_nothing(ask, words, told):
     assert told in ask(words)
     assert ask("where is piano").startswith("Piano lesson is at Room 4")
@@ -121,3 +122,15 @@ def test_what_cannot_be_done_changes_nothing(ask, words, told):
 def test_a_change_in_other_words(said, read):
     from assistant.engine.ingest.repair import repair_command_frames
     assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("words, refused", [
+    ("invite dana to the haircut", True), ("split the kickoff into two", True), ("running late for piano", True),
+    ("invite dana to the dinner on friday at 7", False), ("split the bill with noa", False), ("i'm running late, tell sam to start", False)])
+def test_what_no_event_should_be_called(words, refused):
+    from assistant.engine.decompose_validate.object_rules import _CANNOT_ADD
+    assert any(p.search(words) for p, _ in _CANNOT_ADD) is refused
+
+
+def test_this_or_that_is_a_question(ask):
+    assert ask("is my piano at 3 or 4").startswith("Piano lesson is on Sunday, Dec 27, 2026, at 4 PM")
