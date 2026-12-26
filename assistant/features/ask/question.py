@@ -96,7 +96,8 @@ _BESIDE = re.compile(r"\bday (before|after) (?!last\b|that\b)(.+)")
 _DONE = re.compile(r"\b(?:did(?! (?:i|we) (?:book|add|plan|schedule|put))|finished|completed|ticked|crossed|trained|have (?:i|we) (?:done|been|had|worked))\b")
 #: a question that goes on from the last one, and says no day because that one did
 _GOES_ON = re.compile(r"^\W*(?:and|what about|how about|or|so)\b", re.I)
-_DAY_BESIDE = re.compile(r"\bday (before|after)(?: that)?\W*$", re.I)
+_DAY_BESIDE = re.compile(r"\b(day|week) (before|after)(?: that)?\W*$", re.I)
+_WEEK_OF = re.compile(r"\bweek (of|starting|beginning)(?: on)? (?!that\b|this\b)(.+)")
 
 
 def going_on(question: str, before: list[str], today: _dt.date) -> str:
@@ -111,7 +112,9 @@ def going_on(question: str, before: list[str], today: _dt.date) -> str:
     if not span:
         return question
     if beside:
-        span = (span[1] + _dt.timedelta(days=1),) * 2 if beside[1].lower() == "after" else (span[0] - _dt.timedelta(days=1),) * 2
+        n, after = 7 if beside[1].lower() == "week" else 1, beside[2].lower() == "after"
+        edge = span[1] + _dt.timedelta(days=1) if after else span[0] - _dt.timedelta(days=n)
+        span = (edge, edge + _dt.timedelta(days=n - 1))
     return f"{question} ({span[0]})" if span[0] == span[1] else f"{question} ({span[0]} to {span[1]})"
 
 
@@ -124,6 +127,9 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     at = lambda n, m=0: (today + n * one, today + (n + m) * one)                      # noqa: E731
     if (later := _ahead(q, today)) is not None:            # first: "a week from today" is no "from today" and no "today"
         return later, later
+    if (m := _WEEK_OF.search(q)) and (day := days_in(m[2], today)) and day[0] == day[1]:    # "the week of January 10" was that one day
+        first = day[0] - one * ((day[0].weekday() + 1) % 7 if m[1] == "of" else 0)
+        return first, first + 6 * one
     if both := _joined(q, today):                          # before "until sunday" is read as one side of it
         return both
     if m := _BESIDE.search(q):                             # "the day before the 12th", "the day before yesterday"
