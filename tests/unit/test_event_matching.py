@@ -206,6 +206,7 @@ def test_the_call_is_not_the_coffee(db):
     ("move the flight to friday", "flight", "update_event", "flight"),
     ("cancel gym for this week", "gym", "delete_event", "gym"),
     ("delete milk from my shopping list", "milk", "delete_todo", "milk"),
+    ("delete moving day from my calender", "moving day", "delete_event", "moving day"),
     ("cancel yoga for good", "yoga", "delete_event", "yoga"),
     ("push the flight by an hour", "flight", "update_event", "flight")])
 def test_the_name_is_looked_for_in_full(text, title, action, whole):

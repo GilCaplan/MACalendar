@@ -192,6 +192,9 @@ def test_how_long_a_series_runs(said, read):
     ("forget about the haircut", "cancel the haircut"), ("don't forget the haircut", "remind me about the haircut"),
     ("no need to call the landlord", "remove call the landlord from my list"),
     ("i don't need to call the landlord", "i don't need to call the landlord"),
+    ("pills at 8:45 and 9 in the morning", "pills at 8:45 in the morning and at 9 in the morning"),        # 8:45 PM
+    ("pills at quarter to nine and 9 in the morning", "pills at 8:45 in the morning and at 9 in the morning"),
+    ("lunch at 12 and 3 people in the morning", "lunch at 12 and 3 people in the morning"),
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read

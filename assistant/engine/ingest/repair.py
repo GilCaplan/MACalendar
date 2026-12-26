@@ -94,6 +94,17 @@ _ASKS = (r"(?:is|was|has|are|if|why|when|what|who|which|did|does|do|can|could|wi
 _AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)"
 from assistant.intent.amounts import AMOUNT as _AMOUNT
 
+
+def _in_digits(part: str | None, side: str | None, hour: str) -> str:
+    """"quarter", "to", "nine" is 8:45."""
+    words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+    hour = str(words.index(hour.lower()) + 1) if hour.lower() in words else hour
+    if not part or ":" in hour:
+        return hour
+    minutes = 30 if part.lower() == "half" else 15
+    return f"{hour}:{minutes}" if side.lower() == "past" else f"{(int(hour) - 2) % 12 + 1}:{60 - minutes}"
+
+
 _FRAME_REPAIRS = [
     (re.compile(r"^\s*((?:please\s+)?)bump\s+(?!into\b|up\b|.*\bpriority\b)(?=\S.*\s(?:to|by|until|till)\s)", re.I), r"\1move "),
     # "put the dentist at 10 on monday not 9" booked a "dentist not 9" (2026-12-26)
@@ -118,6 +129,9 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*(?:we|i)(?:['\u2019]re|['\u2019]m|\s+are|\s+am)\s+not\s+doing\s+((?:the|my|our)\s+[^,;?]+?)(?:\s+any\s?more)?[\s.!]*$", re.I), r"cancel \1"),
     (re.compile(r"^\s*(?:please\s+)?forget\s+(?:about\s+)?((?:the|my|our)\s+[^,;?]+?)[\s.!]*$", re.I), r"cancel \1"),
     (re.compile(r"^\s*(?:there(?:['\u2019]s|\s+is)\s+)?no\s+need\s+to\s+([a-z]+\s+[^,;?]+?)(?:\s+any\s?more)?[\s.!]*$", re.I), r"remove \1 from my list"),
+    # "at 8:45 and 9 in the morning": the first was in the evening
+    (re.compile(r"\bat\s+(?:(half|quarter)\s+(past|to)\s+)?(\d{1,2}(?::\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+and\s+(?:at\s+)?(\d{1,2}(?::\d\d)?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+in\s+the\s+(morning|afternoon|evening)\b", re.I),
+     lambda m: f"at {_in_digits(m[1], m[2], m[3])} in the {m[5]} and at {_in_digits(None, None, m[4])} in the {m[5]}"),
     # "longer by 15 minutes" made it 15 minutes long
     (re.compile(rf"^(\s*(?:please\s+)?make\s+\S.*?)\s+(longer|shorter)\s+by\s+({_AMOUNT})", re.I), r"\1 \3 \2"),
     # "a weekly call with tomas on wednesdays" was a series called "tomas"
