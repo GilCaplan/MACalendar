@@ -203,6 +203,18 @@ def asked(text: str, today: dt.date) -> dict:
     if re.search(r"\bnext\s+weekend\b", low):          # the one in the next calendar week, as "next friday" is
         first = today + dt.timedelta(days=11 - today.weekday())
         return {"scope": "today", "date": first.isoformat(), "last": (first + dt.timedelta(days=1)).isoformat()}
+    if m := re.search(r"\b(?:last|previous)\s+(weekend|week|month)\b", low):     # was answered with this week
+        from assistant.actions.calendar.action import _week_start
+        from assistant.config import load_config
+        first = _week_start(today, load_config()) - dt.timedelta(days=7)
+        last = first + dt.timedelta(days=6)
+        if m[1] == "weekend":
+            first = today - dt.timedelta(days=(today.weekday() - 4) % 7 or 7) if today.weekday() != 5 else today - dt.timedelta(days=8)
+            last = first + dt.timedelta(days=1)
+        elif m[1] == "month":
+            last = today.replace(day=1) - dt.timedelta(days=1)
+            first = last.replace(day=1)
+        return {"scope": "today", "date": first.isoformat(), "last": last.isoformat()}
     m = re.search(r"\b(this|next)\s+(week|month)\b", low)
     return {"scope": m[0] if m[0] != "this week" else "week", "date": None} if m else {}
 
