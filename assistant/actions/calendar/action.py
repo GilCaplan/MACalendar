@@ -308,6 +308,8 @@ class DeleteEventAction(BaseAction):
             other = f" That was the one on {_fmt_date(event['date'])}; the rest of the series stays."
         if _BY_ITS_PLACE.match(intent.match_title or ""):
             other = f" It was on {_fmt_date(event['date'])} at {_fmt_time(event['start_time'])}."
+        if not other and not intent.match_date and event["date"] < _clock.today().isoformat():
+            other = f" It was on {_fmt_date(event['date'])}, already over."
         return f"Deleted '{event['title']}' from your calendar." + other
 
 
