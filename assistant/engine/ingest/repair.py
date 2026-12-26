@@ -154,6 +154,9 @@ _FRAME_REPAIRS = [
      lambda m: f"move {m[1]}{m[2] or m[4]} to {m[3]}"),
     (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are|will\s+be|is\s+going\s+to\s+be)\s+(at\s+\d[\d:]*(?:\s?[ap]m)?\s+(?:on\s+)?{_A_DAY})\s*[.!]?\s*$", re.I), r"add \1 \2"),
     (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+(?:now|going\s+to\s+be)\s+((?:an?|one|two|three|half|\d+)\s+(?:an?\s+)?(?:hours?|minutes?|mins?)(?:\s+and\s+a\s+half)?)\s+long\s*[.!]?\s*$", re.I), r"make \1 \2 long"),
+    # "every morning for the next month" began next month, with no end (2026-12-26)
+    (re.compile(r"\b((?:every|each|daily)\b[^,.;?!]*?\bfor\s+)the\s+next\s+(week|month|year)\b", re.I), r"\1a \2"),
+    (re.compile(r"\b((?:every|each)\b[^,.;?!]*?\b(?:starting|beginning|from))\s+(?:in\s+|on\s+)?(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s+(?:the\s+)?\d)", re.I), r"\1 \2 1st"),
     # News of somebody coming, or of something due, is asking to have it down.
     (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are)\s+(coming|visiting|arriving)\s+(?:over\s+|round\s+)?(?=.*\b{_A_DAY}\b)", re.I), r"add \1 \2 "),
     (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+due\s+((?:on\s+|by\s+)?(?:{_A_DAY}|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+[a-z]+)?|[a-z]{{3,9}}\s+\d{{1,2}}(?:st|nd|rd|th)?))\s*[.!]?\s*$", re.I), r"add \1 to my to-do list due \2"),

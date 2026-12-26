@@ -132,3 +132,12 @@ def test_what_i_did_on_a_day_is_the_one_behind():
     last = clock.today() - dt.timedelta(days=clock.today().weekday() or 7)
     assert repair_command_frames("what did I do on monday?") == f"what did I do on {last:%B} {last.day}, {last.year}?"
     assert repair_command_frames("what do I have on monday?") == "what do I have on monday?"
+
+
+@pytest.mark.parametrize("said, read", [
+    ("take vitamins every morning at 8 for the next month", "take vitamins every morning at 8 for a month"),   # began next month
+    ("piano every sunday at 4 starting in january", "piano every sunday at 4 starting january 1st"),
+    ("piano every sunday at 4 starting in january 5th", "piano every sunday at 4 starting in january 5th"),
+    ("what's on for the next month", "what's on for the next month")])
+def test_how_long_a_series_runs(said, read):
+    assert repair_command_frames(said) == read
