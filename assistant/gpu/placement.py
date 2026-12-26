@@ -24,6 +24,7 @@ computer's cards.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -332,6 +333,19 @@ def let_go(held, base_url: str) -> None:
     forget()
 
 
+_only = threading.local()
+
+
+@contextlib.contextmanager
+def only_if_free():
+    """Calls in here load a model only where there is room: none is let go for it."""
+    _only.on = True
+    try:
+        yield
+    finally:
+        _only.on = False
+
+
 def route(model: str, base_url: str) -> Route:
     """Where this call goes NOW, with room made for it. Raises
     ``GpuUnavailableError`` when no card can take it."""
@@ -349,6 +363,8 @@ def route(model: str, base_url: str) -> Route:
             raise GpuUnavailableError(f"No graphics card can take the model now: {r.why}")
         if not (r.plan and r.plan.evict):
             break
+        if getattr(_only, "on", False):
+            raise GpuUnavailableError("No graphics card has room for it now without letting another model go")
         # What a model gives back was only worked out: decide again on what
         # the cards show once it has gone.
         let_go(r.plan.evict, base_url)

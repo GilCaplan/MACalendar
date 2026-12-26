@@ -170,3 +170,17 @@ def test_a_suite_sends_jude_to_the_ordinary_ollama_unchanged(gate):
     mp_.setenv("MACALENDAR_GPU_PASSTHROUGH", "1")
     _ask(url, "chat-model")
     assert base.got == [("/api/chat", {"model": "chat-model", "messages": []})]
+
+
+def test_a_call_does_not_wait_for_a_queue_it_is_already_in(locks):
+    with mp.hold(mp.BACKGROUND, lanes=["GPU-aaaa"]):
+        t0 = time.monotonic()
+        with mp.hold(mp.BACKGROUND, lanes=["GPU-aaaa"]) as waited:
+            assert waited == 0
+        assert time.monotonic() - t0 < 1
+        got = []                                       # it still holds it, for everyone else
+        t = threading.Thread(target=lambda: got.append(mp.local_busy("GPU-aaaa")))
+        t.start()
+        t.join()
+        assert got == [True]
+    assert not mp.local_busy("GPU-aaaa")
