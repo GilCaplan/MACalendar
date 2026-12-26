@@ -108,6 +108,8 @@ _FRAME_REPAIRS = [
     (re.compile(rf"^\s*is\s+((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)\s+free[\s?.!]*$", re.I),
      lambda m: "am i free " + (m[1] if re.match(r"on\b|to", m[1], re.I) else f"on {m[1]}")),
     (re.compile(r"\b(this\s+week|today|tomorrow)\s+only(?=[\s.!]*$)", re.I), r"\1"),
+    # "remind me on friday that rent is due" was a to-do called "rent is"
+    (re.compile(r"^(\s*(?:please\s+)?remind\s+me\s+(?:[^,;]*?\s)?)that\s+((?:(?:the|my|our)\s+)?[^,;]*?)\s+(?:is|are)\s+due[\s.!]*$", re.I), r"\1about \2"),
     # "longer by 15 minutes" made it 15 minutes long
     (re.compile(rf"^(\s*(?:please\s+)?make\s+\S.*?)\s+(longer|shorter)\s+by\s+({_AMOUNT})", re.I), r"\1 \3 \2"),
     # "a weekly call with tomas on wednesdays" was a series called "tomas"
@@ -528,6 +530,31 @@ def _that_day(text: str) -> str:
     return text[:m.start()] + ("on " if day.endswith("day") and day != "today" else "") + named[0] + text[m.end():]
 
 
+_SHOPPING = re.compile(r"^(?P<verb>\s*(?:please\s+)?(?:add|buy|get|i\s+need|we\s+need|put)\s+(?:some\s+)?)(?P<what>[a-z][a-z' -]*?)(?P<where>\s+(?:to|on)\s+(?:my|the)\s+(?:[\w-]+\s+){0,2}list)?[\s.!]*$", re.I)
+#: the second word of one thing: "tuna salad", "coffee cake", "garlic bread"
+_OF_THE_ONE_BEFORE = frozenset("salad cake juice sauce cookies crackers rolls buns muffins pastry chocolate soda snacks beans noodles seltzer herbs spices".split())
+
+
+def _said_without_commas(text: str) -> str:
+    """"Add bread milk eggs and cheese" was one to-do (2026-12-26). Commas only between
+    things every one of which is a known grocery, and three of them at least."""
+    from assistant.actions.todo.tagging import KEYWORDS
+    if not (m := _SHOPPING.match(text)):
+        return text
+    known, words, items, joined = set(KEYWORDS["Groceries"]), m["what"].lower().split(), [], True
+    while words:
+        if words[0] == "and" and items:
+            words, joined = words[1:], True
+            continue
+        n = next((n for n in (3, 2, 1) if len(words) >= n and " ".join(words[:n]) in known), 0)
+        if not n or not joined and (words[0] in _OF_THE_ONE_BEFORE or words[0] in ("milk", "bread") and items[-1] in ("chocolate", "coffee", "garlic", "pita", "corn", "cheese")):
+            return text
+        items, words, joined = [*items, " ".join(words[:n])], words[n:], False
+    if len(items) < 3:
+        return text
+    return f"{m['verb']}{', '.join(items[:-1])} and {items[-1]}{m['where'] or ''}"
+
+
 _MONTH_NAME = r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
 _MONTHS_END = re.compile(rf"\b(by|before|at|on|due)\s+(?:the\s+)?end\s+of\s+({_MONTH_NAME})\b(?!\s+\d)", re.I)
 _DAYS_LONG = re.compile(rf"\b(?P<n>two|three|four|five|six|seven|[2-7])[\s-]days?(?:[\s-]long)?\s+(?P<what>(?!(?:a|per|in|of|before|after|from|ago|and|or)\b)[a-z]+(?:\s+[a-z]+){{0,3}}?)\s+(?:(?:starting|beginning)\s+(?:on\s+|from\s+)?|from\s+)"
@@ -579,7 +606,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out))))))))))))
+    return _said_without_commas(_told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out)))))))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

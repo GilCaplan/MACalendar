@@ -167,6 +167,7 @@ def test_every_morning_but_one_and_one_day_or_another(ask):
     assert "I need one day" in ask("coffee with sam on tuesday or wednesday")
     assert "I need one day" in ask("the plumber can come either sunday or monday at 10")
     assert "count back" in ask("pick up the suit two days before the wedding")
+    assert "count back" in ask("remind me the day before noa's birthday")      # was due yesterday
 
 
 @pytest.mark.parametrize("said, read", [
