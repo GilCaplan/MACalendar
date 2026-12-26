@@ -106,6 +106,9 @@ def strip_to_atoms(marked: str) -> str:
     return "".join(out)
 
 
+#: a closing mark, or a thing's, the model left unfinished: "South Africa.</2 The hospital".
+#: Not an opening one: "<2 hours" can be the text's own.
+UNFINISHED = re.compile(r"<(/\s*\d+|x\d+)(?![\d]|\s*/?\s*>)")
 ANY_TAG = re.compile(r"<\s*(/?)\s*(x?)(\d+)\s*(/?)\s*>")
 
 
@@ -128,7 +131,7 @@ def tidy(source: str, target: str, src: str | None = None) -> str:
         if n in spans and not selfclosed:
             return f"<{closing}{n}>"
         return ""
-    out = ANY_TAG.sub(keep, target)
+    out = ANY_TAG.sub(keep, UNFINISHED.sub(r"<\1>", target))
     for n in spans:
         m = re.search(rf"(.?)<{n}>(.*?)</{n}>(.?)", source, re.S)
         if not m:

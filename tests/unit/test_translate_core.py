@@ -392,3 +392,14 @@ def test_each_segment_is_its_own_model_call_with_neighbours_as_context(monkeypat
     out = Ollama("m").translate(["a one", "b two", "c three"], "en", "he")
     assert out == ["T(a one)", "T(b two)", "T(c three)"]
     assert seen[1] == ("a one", "b two", "c three") and seen[0][0] == "" and seen[2][2] == ""
+
+
+def test_a_closing_mark_the_model_left_unfinished_is_finished():
+    """"South Africa.</2 The hospital": the "</2" stood in the finished Word file and the bold was lost."""
+    from assistant.features.translate import markup
+    source = "<1>אב</1> ג <2>דה.</2> בית"
+    got = markup.tidy(source, "<1>A</1> b <2>South.</2 The house")
+    assert got == "<1>A</1> b <2>South.</2> The house" and markup.marks_intact(source, got)
+    assert markup.tidy("אב", "a </3 b") == "a b"
+    assert markup.tidy("אב", "under <2 hours") == "under <2 hours"          # the text's own
+    assert markup.tidy("א <x12/> ב", "a <x12 b") == "a <x12/> b"
