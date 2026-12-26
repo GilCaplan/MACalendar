@@ -28,7 +28,7 @@
 | Google / Outlook / .ics calendars | `DOCUMENTATION/CALENDAR_SYNC.md` |
 | Which model does what | `DOCUMENTATION/MODELS.md` |
 | Measuring a change | `dataset/DATASET.md`, `dataset/METRICS.md` |
-| Installing | `INSTALL.md`; the phone and the free profile: `DOCUMENTATION/APP_STORE.md` |
+| Installing | `INSTALL.md` (every device, and what a change must update); the App Store: `DOCUMENTATION/APP_STORE.md` |
 | Log format | `DOCUMENTATION/LOGGING.md` |
 | Where a symbol lives | this file |
 

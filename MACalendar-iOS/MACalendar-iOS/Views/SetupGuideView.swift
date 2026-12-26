@@ -8,7 +8,7 @@ struct SetupGuideView: View {
 
     private static let command =
         "curl -fsSL https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar.sh | bash"
-    private static let repo = "https://github.com/GilCaplan/MACalendar"
+    private static let guide = "https://github.com/GilCaplan/MACalendar/blob/main/INSTALL.md"
 
     var body: some View {
         Form {
@@ -38,19 +38,16 @@ struct SetupGuideView: View {
             } else {
                 Section("Set it up") {
                     step(1, "Install the server on \(Hub.the)",
-                         "In Terminal, run this. It installs everything, asks a couple of questions, and starts MACalendar Server.")
+                         "On your computer, run this in Terminal. It asks everything first, installs the rest by itself, "
+                         + "and starts MACalendar Server. This is your main device: other computers join it.")
                     copyRow(Self.command)
-                    Link("Or download the installer from GitHub", destination: URL(string: Self.repo)!)
+                    Link("What it needs, Windows, and every other way", destination: URL(string: Self.guide)!)
                         .font(.callout)
-                    step(2, "Choose the model",
-                         "The installer sets up Ollama, a free model that runs on \(Hub.the) — nothing leaves it. "
-                         + "Prefer a cloud model? Set llm_engine to claude, openai or gemini and its api_key in "
-                         + "the server's config.yaml. Your commands are then sent to that company.")
-                    step(3, "Connect them with Tailscale",
+                    step(2, "Connect them with Tailscale",
                          "Install Tailscale on \(Hub.the) and on this phone and sign in with the same account. "
                          + "It lets the phone reach \(Hub.the) from anywhere, privately. On the same Wi-Fi you can skip it.")
                     Link("Get Tailscale", destination: URL(string: "https://tailscale.com/download")!).font(.callout)
-                    step(4, "Pair this phone",
+                    step(3, "Pair this phone",
                          "On \(Hub.the), open MACalendar Server ▸ Pair a phone, then scan the QR code with the "
                          + "Camera. Or open Settings ▸ \(Hub.The) here and pick it from the list.")
                 }

@@ -17,6 +17,7 @@ from assistant.audio.capture import AudioCapture
 from assistant.config import AppConfig
 from assistant.exceptions import AssistantError, AudioCaptureError
 from assistant.intent.parser import IntentParser
+from assistant.stt import build_stt
 from assistant.tts.speaker import Speaker
 
 logger = logging.getLogger(__name__)
@@ -41,14 +42,6 @@ STATUS_CONFIRM = "confirm_create"
 
 # Two button presses within this window while listening = cancel recording
 _DOUBLE_TAP_SEC = 0.4
-
-
-def _build_stt(config: AppConfig):
-    if config.stt_engine == "mlx":
-        from assistant.stt.mlx_whisper_stt import MlxWhisperSTT
-        return MlxWhisperSTT(config.mlx_whisper)
-    from assistant.stt.whisper_stt import WhisperSTT
-    return WhisperSTT(config.whisper)
 
 
 def _identity(port: int) -> tuple:
@@ -142,7 +135,7 @@ class Pipeline:
         self.registry = registry
 
         self._audio = AudioCapture(config.audio)
-        self._stt = _build_stt(config)
+        self._stt = build_stt(config)
         # Kept only for health_check(); this process does not parse any more.
         self._parser = IntentParser(config, registry)
         # Confirmation dialogs ran between parse and execute, both of which now

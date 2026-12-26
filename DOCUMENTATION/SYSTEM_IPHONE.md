@@ -57,12 +57,7 @@ The Mac app and iPhone API server run simultaneously. The iPhone never touches t
 | Same Wi-Fi | `python -m assistant.api --lan` | Local home testing only. |
 | USB tunnel | `iproxy 8080 8080` + `--lan` | No internet, debug only. |
 
-### 1. Tailscale Setup (One-time)
-
-1. **Mac**: Install Tailscale via Homebrew (`brew install tailscale`) or from [tailscale.com](https://tailscale.com).
-2. **iPhone**: Download the **Tailscale** app from the App Store.
-3. Sign in with the same account on both devices.
-4. Verify connection: `tailscale status` on Mac should show your iPhone.
+Installing Tailscale and joining a phone: [INSTALL.md](../INSTALL.md#iphone-and-ipad).
 
 Starting the API with `--tailscale` will automatically detect your Tailscale IP (starts with `100.x.x.x`) and print it to the terminal.
 
@@ -70,23 +65,21 @@ Starting the API with `--tailscale` will automatically detect your Tailscale IP 
 
 ## Deployment (via Xcode)
 
-Xcode project at `MACalendar-iOS/MACalendar-iOS.xcodeproj`.
+**Installing it, step by step: [INSTALL.md](../INSTALL.md#iphone-and-ipad).** What
+is behind it:
 
-### 1. Signing & Capabilities
+- The project (`MACalendar-iOS/MACalendar-iOS.xcodeproj`) carries its author's
+  team and the identifier `com.macalendar.app`, which Apple gives to that team
+  only. `install/install-iphone.sh` therefore builds from a copy
+  (`~/.macalendar-iphone`) in which every `com.macalendar.app` (app, widgets, app
+  group, background tasks, the Swift constants) is the person's own
+  `com.macalendar.t<team>`. The author's own team keeps the original, and the
+  author's update (`assistant/host/update_all.py`) builds the project as it is.
+- Google Calendar's iOS client is tied to that identifier: a person with their
+  own names theirs in Google Cloud ([CALENDAR_SYNC.md](CALENDAR_SYNC.md)); the
+  script prints it.
 
-1. Open `MACalendar-iOS/MACalendar-iOS.xcodeproj` in Xcode.
-2. Click the top-level `MACalendar-iOS` target → **Signing & Capabilities**.
-3. Sign in with your Apple ID and select your Team.
-4. Xcode will auto-generate a Provisioning Profile.
-
-### 2. Deploy to iPhone
-
-1. Connect iPhone via USB-C. Select it in the **Run Destination** dropdown.
-2. Press **Run (▶)**.
-3. *First time only*: iPhone → **Settings → General → VPN & Device Management** → tap your Apple ID → **Trust**.
-4. Run again. After install, USB cable can be unplugged — app runs standalone.
-
-### 2b. Keeping it installed: the weekly auto-reinstall (TASKS 66)
+### Keeping it installed: the weekly renewal
 
 The app is signed with a free Apple ID profile, which expires about every
 7 days; after that the app will not open until it is reinstalled. **TestFlight
@@ -123,7 +116,7 @@ prints nothing for 5 minutes (a keychain or Xcode prompt) is stopped and
 tried once more; it never builds while the update runner (`~/.mc-devrun`) is
 building. A failed run never erases the last good install.
 
-### 3. iOS Compatibility
+### iOS compatibility
 
 Deployment target is **iOS 16.0**. Tested on iPhone 16e (iOS 26.x). `AVAudioApplication.requestRecordPermission` is used on iOS 17+ with automatic fallback to `AVAudioSession` on iOS 16.
 

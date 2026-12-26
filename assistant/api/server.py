@@ -207,18 +207,6 @@ def create_todo_from_body(data: dict) -> tuple[dict, int]:
     return {"id": todo_id}, 201
 
 
-def build_stt(cfg):
-    """STT provider per config.stt_engine (shared with the Mac pipeline)."""
-    if cfg.stt_engine == "mlx":
-        from assistant.stt.mlx_whisper_stt import MlxWhisperSTT
-        return MlxWhisperSTT(cfg.mlx_whisper)
-    if cfg.stt_engine == "google":
-        from assistant.stt.google_stt import GoogleSTT
-        return GoogleSTT(cfg.google_stt)
-    from assistant.stt.whisper_stt import WhisperSTT
-    return WhisperSTT(cfg.whisper)
-
-
 def _get_stt():
     global _stt
     cfg = load_config()
@@ -228,6 +216,7 @@ def _get_stt():
         if placement.device_for("app:whisper", cfg.whisper.device)[:2] != _stt.where:
             _stt = None
     if _stt is None:
+        from assistant.stt import build_stt
         _stt = build_stt(cfg)
     return _stt
 

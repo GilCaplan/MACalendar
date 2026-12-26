@@ -1449,7 +1449,8 @@ def open_settings(self) -> None:
 
     from assistant.tts import speaker as _speaker
     try:
-        if not _speaker.available():     # no `say` here (Linux): macOS's names below
+        if _speaker.engine() != "say":   # Linux, Windows: one voice, nothing to choose
+            voice_combo.setEnabled(False)
             raise FileNotFoundError("say")
         voices = subprocess.check_output(["say", "-v", "?"], text=True).splitlines()
         voice_names = []

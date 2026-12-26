@@ -372,7 +372,9 @@ def test_the_models_are_placed_in_the_right_processes(all_prose):
     parser = (ROOT / "assistant" / "intent" / "rule_parser.py").read_text()
     server = (ROOT / "assistant" / "api" / "server.py").read_text()
     assert "spacy.load" in parser, "spaCy no longer loads in the rule parser"
-    assert "WhisperSTT" in server, "the API no longer loads a speech model"
+    speech = (ROOT / "assistant" / "stt" / "__init__.py").read_text()
+    assert "build_stt(" in server and "WhisperSTT(" in speech, \
+        "the API no longer loads a speech model"
 
     # Only the page that draws the two as separate boxes has to label them:
     # a page discussing the model in prose is not making the claim visually,
