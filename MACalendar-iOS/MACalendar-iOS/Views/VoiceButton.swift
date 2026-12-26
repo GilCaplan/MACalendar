@@ -15,6 +15,9 @@ struct VoiceButton: View {
     /// since the backend's `refresh` field has no workout-specific value (it's
     /// a hardcoded "event"/"todo" substring match — see server.py).
     var onResponse: ((VoiceResponse) -> Void)?
+    /// True from the first word until the answer's card is gone: a screen that hides
+    /// its buttons keeps this one while it is.
+    var onBusy: ((Bool) -> Void)?
 
     // Live "thinking" trace (Settings › Voice › Show assistant thinking)
     @State private var steps: [TraceStep] = []
@@ -239,6 +242,7 @@ struct VoiceButton: View {
         .animation(.easeInOut(duration: 0.2), value: hint)
         .animation(.easeInOut(duration: 0.2), value: canReopen)
         .animation(.easeInOut(duration: 0.2), value: status)
+        .onChange(of: status != .idle || hint != nil) { onBusy?($0) }
         .sheet(item: $editRequest) { req in
             EditTranscriptionSheet(text: req.text, doubtful: req.doubtful) { corrected in
                 resubmitEdited(corrected, editedFrom: req.text)

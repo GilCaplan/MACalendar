@@ -102,6 +102,8 @@ struct CalendarTabView: View {
     @State private var monthHolyWindows: [HolyWindow] = []
     @State private var loadingMonth = false
     @State private var showCreateSheet = false
+    /// A recording or its answer is on the screen.
+    @State private var micBusy = false
     /// An event opened from outside the calendar (a task's "Open Event").
     @State private var openedEvent: CalendarEvent?
     @State private var showSearch = false
@@ -319,13 +321,12 @@ struct CalendarTabView: View {
                         }
                     }
                     .overlay(alignment: .bottom) {
-                        if !focused {
                         HStack(spacing: 20) {
                             VoiceButton(onRefresh: { refresh in
                                 if refresh == "events" || refresh == "both" {
                                     Task { await loadMonth() }
                                 }
-                            })
+                            }, onBusy: { micBusy = $0 })
 
                             Button {
                                 showCreateSheet = true
@@ -340,7 +341,11 @@ struct CalendarTabView: View {
                             }
                         }
                         .padding(.bottom, 24)
-                        }
+                        // Sideways hides the buttons but keeps them: taken away, a
+                        // recording under way was lost with them.
+                        .opacity(focused && !micBusy ? 0 : 1)
+                        .allowsHitTesting(!focused || micBusy)
+                        .accessibilityHidden(focused && !micBusy)
                     }
                 }
         // Something outside the calendar moved the month on (a reminder tap, the
