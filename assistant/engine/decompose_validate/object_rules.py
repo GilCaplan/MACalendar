@@ -661,7 +661,13 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
     (r"remind\s+me\s+(?:(?:the|a|an|one|two|three|four|\d+)\s+)?(?:hours?|days?|nights?|evening|morning|weeks?)\s+before\s+(?:the|my|our)\s+\S.*?\s+to\s+\S",
      "I can't count back from an event yet. Say the day to remind you"),
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
-     "I can't count back from an event yet. Say the day and hour to remind you")))
+     "I can't count back from an event yet. Say the day and hour to remind you"),
+    # what `ingest/follow_up` could not turn into a change: each was a to-do or an
+    # event called "it blue", "make it 5", "invite noa to it" (2026-12-26)
+    (r"(?:make|set|have)\s+(?:it|that)\s+(?:to\s+)?(?:repeat|recur|daily|weekly|monthly|yearly|every|each)\b", "I can't make it repeat by voice. Open it and set Repeat"),
+    (r"(?:invite|add)\s+\S+(?:\s+(?:and\s+)?\S+){0,3}?\s+to\s+(?:it|that)\s*[.!]?\s*$", "I can't add to an event by voice. Open it to do that"),
+    (r"(?:add|write|put|leave)\s+(?:a\s+)?notes?\s+(?:to|on|for)\s+(?:it|that)\b", "I can't write a note by voice. Open it to add one"),
+    (r"(?:(?:no|actually|sorry|that['\u2019]?s\s+wrong)[\s,]+)*(?:(?:make|change|set|turn|swap|switch)\s+it|make\s+that)\b(?!\s+(?:up\b|to\s+(?!\d)[a-z]))", "I couldn't tell what to change. Say its name and what it should be")))
 
 
 def _rule_more_than_one_change(state, item, action: str, only: bool) -> bool:

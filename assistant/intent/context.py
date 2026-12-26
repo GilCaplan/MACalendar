@@ -7,7 +7,9 @@ without circular imports into action modules.
 """
 from __future__ import annotations
 
+import re
 import threading
+import time
 
 
 class ContextMemory:
@@ -32,6 +34,11 @@ class ContextMemory:
     last_event_title: str | None = None
     last_event_date: str | None = None   # ISO date, for UI navigation
 
+    #: (kind, id, title, when) of the last thing touched, whichever kind it was
+    last: tuple | None = None
+    #: (kind, id) the command being run calls "it" (`ingest/follow_up`)
+    meant: tuple | None = None
+
     # --- Todo memory ---
     last_todo_id: int | None = None
     last_todo_title: str | None = None
@@ -41,11 +48,25 @@ class ContextMemory:
             self.last_event_id = event_id
             self.last_event_title = title
             self.last_event_date = date
+            self.last = ("event", event_id, title, time.monotonic())
 
     def update_todo(self, todo_id: int, title: str) -> None:
         with self._lock:
             self.last_todo_id = todo_id
             self.last_todo_title = title
+            self.last = ("todo", todo_id, title, time.monotonic())
+
+    def latest(self, within_s: float) -> tuple | None:
+        """(kind, id, title) of the last thing touched, if that was lately."""
+        if not self.last or time.monotonic() - self.last[3] > within_s:
+            return None
+        return self.last[:3]
+
+    def is_meant(self, kind: str, row: dict | None, said: str) -> bool:
+        """Is `row` the one "it" stood for, by a name it still goes by?"""
+        words = set(re.findall(r"\w+", (said or "").lower()))
+        return bool(row and words and self.meant == (kind, row["id"])
+                    and words <= set(re.findall(r"\w+", row["title"].lower())))
 
     # --- The row an update / delete / complete is about to change ---
     # (kind, id, row-as-it-was). The commit step reads it after each action
@@ -65,11 +86,13 @@ class ContextMemory:
             self.last_event_id = None
             self.last_event_title = None
             self.last_event_date = None
+            self.last = None
 
     def clear_todo(self) -> None:
         with self._lock:
             self.last_todo_id = None
             self.last_todo_title = None
+            self.last = None
 
     def reset(self) -> None:
         """Clear all memory — every user's. Used in tests."""

@@ -65,6 +65,11 @@ def _find_todo(db, match_title: str) -> dict | None:
             return db.get_todo(context_memory.last_todo_id)
         return None
 
+    if context_memory.meant and context_memory.meant[0] == "todo":
+        row = db.get_todo(context_memory.meant[1])
+        if context_memory.is_meant("todo", row, match_title):
+            return row
+
     raw_needle_words = _content_words(match_title)
     needle_words = raw_needle_words - _STOP_WORDS
     if not needle_words:
