@@ -86,12 +86,13 @@ enum EggRules {
 
     /// The festival to greet now, if any: once a day (`greeted` says whether
     /// today's key was used), Shabbat's from Friday midday, never in quiet hours.
-    static func festivalToGreet(_ s: EggSettings, now: Date = Date(), greeted: (String) -> Bool) -> (EggFestivals.Festival, String)? {
+    /// `out`: when Shabbat ends today, nil on any other day; from then on it is "Shavua Tov".
+    static func festivalToGreet(_ s: EggSettings, now: Date = Date(), out: Date? = nil, greeted: (String) -> Bool) -> (EggFestivals.Festival, String)? {
         guard s.enabled, s.jewish, s.festivalGreeting, !inQuietHours(s, now: now) else { return nil }
         let cal = Calendar.current
         let hour = cal.component(.hour, from: now), weekday = cal.component(.weekday, from: now)
         let open = EggFestivals.current(now).filter { $0.id != "shabbat" || weekday == 7 || hour >= 12 }
-        guard let f = open.first else { return nil }
+        guard let f = out.map({ now >= $0 }) == true ? EggFestivals.newWeek : open.first else { return nil }
         let key = "egg_greeted_\(f.id)_\(Int(cal.startOfDay(for: now).timeIntervalSince1970))"
         return greeted(key) ? nil : (f, key)
     }

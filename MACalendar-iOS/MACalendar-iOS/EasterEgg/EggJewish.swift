@@ -287,6 +287,8 @@ enum EggFestivals {
     static let shavuot = Festival(id: "shavuot", greeting: "Chag Sameach!", objects: ["torah"], icon: nil)
     static let simchatTorah = Festival(id: "simchat-torah", greeting: "Chag Sameach!", objects: ["torah", "sukkah"], icon: "AppIconSukkot")
     static let shabbat = Festival(id: "shabbat", greeting: "Shabbat Shalom!", objects: ["candles", "challah"], icon: nil)
+    /// Saturday night, once Shabbat is out (Gil, 2026-12-26). Not a season: `EggRules` is told when that is.
+    static let newWeek = Festival(id: "shavua-tov", greeting: "Shavua Tov!", objects: ["fireworks"], icon: nil)
 
     static let all = [roshHashanah, sukkot, simchatTorah, chanukah, purim, pesach, shavuot, shabbat]
 

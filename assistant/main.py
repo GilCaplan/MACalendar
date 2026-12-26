@@ -147,7 +147,10 @@ def main() -> None:
     from assistant import magic_words
     magic_words.start()
     from PyQt6.QtCore import QTimer
-    QTimer.singleShot(4000, magic_words.festival_tick)        # a festival day's greeting
+    greeter = QTimer(window)                                  # a festival day's greeting, and "Shavua Tov"
+    greeter.timeout.connect(magic_words.festival_tick)
+    greeter.start(60_000)
+    QTimer.singleShot(4000, magic_words.festival_tick)
     app.aboutToQuit.connect(magic_words.stop)
 
     sys.exit(app.exec())

@@ -14,6 +14,8 @@ import re
 
 #: a plural ("dogs") brings this many, and a crowd is never more (EggSettings)
 PLURAL, MOST = 3, 8
+#: said on Saturday night, once Shabbat is out (EggFestivals.newWeek)
+NEW_WEEK = "Shavua Tov!"
 
 
 @functools.lru_cache(maxsize=1)

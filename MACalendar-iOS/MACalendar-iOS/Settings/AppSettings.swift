@@ -211,13 +211,14 @@ class AppSettings: ObservableObject {
         showHolidays || showShabbatTimes || observanceEnabled || hebrewDisplayMode != "english"
     }
 
-    func setJewishCalendar(_ on: Bool) {
+    @MainActor func setJewishCalendar(_ on: Bool) {
         hebrewDisplayMode = on ? "both" : "english"
         showHolidays = on
         showShabbatTimes = on
         observanceEnabled = on
         titleEmojiOff.removeAll { $0 == "jewish" }
         if !on { titleEmojiOff.append("jewish") }
+        EggStore.shared.settings.jewish = on
     }
 
     /// Emoji in titles (TASKS 51): 0 none, 1, 2 — what the assistant adds gets

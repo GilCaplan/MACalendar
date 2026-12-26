@@ -9,7 +9,8 @@ import SwiftUI
 ///                         corrected words, when the raw ones played nothing
 ///     {"op":"settings"}   opens the settings window
 ///     {"op":"demo"}       plays a demo
-///     {"op":"festival"}   greets a festival day (once a day)
+///     {"op":"festival","out":…}   greets a festival day (once a day);
+///                         out: when Shabbat ends today, in seconds
 ///     {"op":"wait_begin","id":"…"} / {"op":"wait_end","id":"…"}
 ///                         a command in flight; one that runs long shows the
 ///                         loading screen in the middle of the screen
@@ -71,7 +72,7 @@ final class MagicDelegate: NSObject, NSApplicationDelegate {
             return ["played": MacEggStore.shared.heardLate(msg["text"] as? String ?? "")]
         case "settings": showSettings(); return ["ok": true]
         case "demo": MacEggStore.shared.demo(); return ["ok": true]
-        case "festival": MacEggStore.shared.festivalTick(); return ["ok": true]
+        case "festival": MacEggStore.shared.festivalTick(out: (msg["out"] as? Double).map { Date(timeIntervalSince1970: $0) }); return ["ok": true]
         case "wait_begin": MacLoader.shared.begin(msg["id"] as? String ?? ""); return nil
         case "wait_end": MacLoader.shared.end(msg["id"] as? String ?? ""); return nil
         case "made": MacEggStore.shared.made(msg["labels"] as? [String] ?? []); return nil

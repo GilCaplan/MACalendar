@@ -116,3 +116,39 @@ def test_the_layer_lets_clicks_through(window):
     assert pressed
     stage.now.timer.stop()
     stage.now.deleteLater()
+
+
+def test_saturday_night_says_shavua_tov_once(window, monkeypatch, tmp_path):
+    import datetime as dt
+
+    from assistant import clock
+    from assistant.calendar_ui.magic_player import Stage
+    at = [dt.datetime(2026, 12, 26, 12, 0)]
+    monkeypatch.setattr(clock, "now", lambda: at[0])
+    monkeypatch.setattr(clock, "today", lambda: at[0].date())
+    monkeypatch.setenv("MACALENDAR_MAGIC_WORDS", str(tmp_path))
+    from PyQt6.QtWidgets import QApplication
+    monkeypatch.setattr(QApplication, "activeWindow", staticmethod(lambda: window))
+    stage = Stage()
+    monkeypatch.setattr(magic_words, "_stage", stage)
+    out = magic_words.shabbat_ends().astimezone().replace(tzinfo=None)      # this computer's own clock
+    at[0] = out - dt.timedelta(minutes=1)
+    magic_words.festival_tick()
+    assert stage.now is None                                  # still Shabbat
+    at[0] = out + dt.timedelta(minutes=1)
+    with monkeypatch.context() as m:
+        m.setattr(magic_words, "_jewish_calendar", lambda: False)
+        magic_words.festival_tick()
+    assert stage.now is None                                  # the Jewish calendar is switched off
+    magic_words.festival_tick()
+    show = stage.now
+    assert show.text == "Shavua Tov!"
+    show.timer.stop()
+    stage.now = None
+    magic_words.festival_tick()
+    assert stage.now is None                                  # once
+    show.deleteLater()
+    at[0] = dt.datetime(2027, 4, 24, 12, 0)                   # chol hamoed: Shabbat still ends
+    assert magic_words.shabbat_ends()
+    at[0] = dt.datetime(2026, 12, 27, 20, 0)
+    assert magic_words.shabbat_ends() is None

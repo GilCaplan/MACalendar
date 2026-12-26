@@ -219,9 +219,12 @@ def test_the_shared_decisions(tmp_path):
     subprocess.run(["swiftc", "-O", "-parse-as-library", str(TOOLS / "egg_rules.swift"),
                     *[str(EGG / f) for f in SHARED],
                     "-o", str(exe)], check=True, capture_output=True)
-    out = subprocess.run([str(exe)], input="\n".join(json.dumps(c) for c, *_ in RULES) + "\n",
+    greets = {"2026-12-26 16:00": "shabbat", "2026-12-26 17:22": "shavua-tov", "2026-12-26 23:00": "shavua-tov"}
+    asked = [{"date": at, "out": "2026-12-26 17:22"} for at in greets]
+    out = subprocess.run([str(exe)], input="\n".join(json.dumps(c) for c in [*(c for c, *_ in RULES), *asked]) + "\n",
                          capture_output=True, text=True, check=True).stdout.splitlines()
-    got = [json.loads(l) for l in out]
+    assert [json.loads(l)["greets"] for l in out[len(RULES):]] == list(greets.values())
+    got = [json.loads(l) for l in out[:len(RULES)]]
     wrong = [(c, g) for (c, ids, tog, bare), g in zip(RULES, got)
              if g["ids"] != ids or g["bare"] != bare or (ids and g["together"] != tog)]
     assert not wrong, wrong
@@ -263,7 +266,7 @@ def test_suggested_words_are_cleaned_before_anyone_sees_them(tmp_path):
                     *[str(EGG / f) for f in SHARED], "-o", str(exe)], check=True, capture_output=True)
     out = subprocess.run([str(exe)], input="\n".join(json.dumps(c) for c, _ in CLEAN) + "\n",
                          capture_output=True, text=True, check=True).stdout.splitlines()
-    got = [json.loads(l) for l in out]
+    got = [json.loads(l) for l in out[:len(RULES)]]
     wrong = [(c["name"], g, want) for (c, want), g in zip(CLEAN, got) if g != want]
     assert not wrong, wrong
 

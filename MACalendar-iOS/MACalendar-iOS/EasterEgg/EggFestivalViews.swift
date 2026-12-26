@@ -58,7 +58,7 @@ struct EggFestivalSection: View {
                 Toggle("Festival app icon", isOn: Binding(
                     get: { store.settings.festivalIcon },
                     set: { store.settings.festivalIcon = $0; store.syncIcon() }))
-                ForEach(EggFestivals.current().filter { $0.id != "shabbat" } + EggFestivals.current().filter { $0.id == "shabbat" },
+                ForEach(EggFestivals.current().filter { $0.id != "shabbat" } + EggFestivals.current().filter { $0.id == "shabbat" } + [EggFestivals.newWeek],
                         id: \.id) { f in
                     Button { store.greet(f) } label: { Label("Play \(f.greeting.replacingOccurrences(of: "!", with: ""))", systemImage: "sparkles") }
                 }

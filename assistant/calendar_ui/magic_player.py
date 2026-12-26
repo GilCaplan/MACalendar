@@ -16,7 +16,7 @@ import random
 import time
 
 from PyQt6.QtCore import QObject, QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from assistant.magic import words
@@ -88,7 +88,7 @@ class Show(QWidget):
     """One batch over the window, from the first frame to the last."""
     done = pyqtSignal()
 
-    def __init__(self, over: QWidget, ids: list[str], clock=time.monotonic) -> None:
+    def __init__(self, over: QWidget, ids: list[str], clock=time.monotonic, text: str = "") -> None:
         super().__init__(over)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
@@ -99,6 +99,7 @@ class Show(QWidget):
         self.things = [t for t in things if not (t["effect"] and (t["id"] in seen or seen.add(t["id"])))]
         self.art = {t["id"]: QPixmap(str(SPRITES / f"{t['id']}.webp")) for t in self.things if not t["effect"]}
         self.speeds = json.loads((SPRITES / "speeds.json").read_text()) if (SPRITES / "speeds.json").exists() else {}
+        self.text, self.lasts = text, SECONDS * 2 if text else SECONDS      # a greeting has to be read
         self.clock, self.began, self.old = clock, clock(), QRect()
         self.seed = random.randrange(1 << 30)
         self.setGeometry(over.rect())
@@ -109,7 +110,7 @@ class Show(QWidget):
         self.timer.start(25)
 
     def _tick(self) -> None:
-        if self.clock() - self.began > SECONDS + 0.35 * (len(self.things) - 1):
+        if self.clock() - self.began > self.lasts + 0.35 * (len(self.things) - 1):
             self.timer.stop()
             self.done.emit()
             self.deleteLater()
@@ -129,8 +130,8 @@ class Show(QWidget):
     def _playing(self):
         for slot, t in enumerate(self.things):
             gone = self.clock() - self.began - slot * 0.35
-            if 0 <= gone <= SECONDS:
-                yield slot, t, gone, gone / SECONDS
+            if 0 <= gone <= self.lasts:
+                yield slot, t, gone, gone / self.lasts
 
     def _at(self, slot: int, t: dict, p: float, s: float) -> dict:
         return place(t["motion"], p, s, self.width(), self.height(), self._box(), slot, len(self.things), t["id"] == "rocket")
@@ -157,7 +158,38 @@ class Show(QWidget):
             here = self._at(slot, t, p, s)
             self._trail(q, t, here, [self._at(slot, t, max(0.0, p - k * 0.014), s) for k in range(1, 10)], s)
             self._figure(q, t, here, s)
+        if self.text:
+            self._greeting(q, self.clock() - self.began)
         q.end()
+
+    def _greeting(self, q: QPainter, t: float) -> None:
+        """A bold banner that pops in near the top (EggRender.caption)."""
+        k = min(1.0, t / 0.35) - 1
+        q.save()
+        q.setOpacity(max(0.0, min(1.0, (self.lasts - t) / 0.4)))
+        q.translate(self.width() / 2, self.height() * 0.3)
+        size = max(0.01, 1 + 2.70158 * k ** 3 + 1.70158 * k ** 2)
+        q.scale(size, size)
+        q.rotate(-3)
+        font = QFont(self.font())
+        font.setPixelSize(max(26, min(64, self.width() // 16)))
+        font.setWeight(QFont.Weight.Black)
+        q.setFont(font)
+        words_ = QRectF(q.fontMetrics().boundingRect(self.text))
+        box = QRectF(-words_.width() / 2 - 32, -words_.height() / 2 - 14, words_.width() + 64, words_.height() + 28)
+        q.setPen(Qt.PenStyle.NoPen)
+        q.setBrush(QColor(INK))
+        q.drawRoundedRect(box.translated(4, 5), 22, 22)
+        q.setPen(QPen(QColor(INK), 3))
+        q.setBrush(QColor("#e6327a"))
+        q.drawRoundedRect(box, 22, 22)
+        q.setPen(QColor("white"))
+        q.drawText(box, Qt.AlignmentFlag.AlignCenter, self.text)
+        for i in range(6):
+            a = i / 6 * 2 * math.pi + t
+            q.fillPath(_star(QPointF((box.width() / 2 + 16) * math.cos(a), (box.height() / 2 + 14) * math.sin(a)), 9),
+                       QColor("#ffd23a" if i % 2 == 0 else "white"))
+        q.restore()
 
     def _figure(self, q: QPainter, t: dict, a: dict, s: float) -> None:
         art = self.art[t["id"]]
@@ -363,6 +395,15 @@ class Stage(QObject):
             return
         self.now = Show(over.window(), ids)
         self.now.done.connect(self._over)
+
+    def greet(self, ids: list[str], text: str) -> bool:
+        """The same with words over it, now; False when something else is playing."""
+        over = QApplication.activeWindow()
+        if over is None or self.now is not None:
+            return False
+        self.now = Show(over.window(), ids, text=text)
+        self.now.done.connect(self._over)
+        return True
 
     def _over(self) -> None:
         self.now = None
