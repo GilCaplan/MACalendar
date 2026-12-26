@@ -352,6 +352,7 @@ def test_a_question_never_mutates(action):
     ("take the car off the road in january", False),          # deleted "Car service"
     ("the dentist on monday", False),
     ("take the dentist off my calendar", True), ("take the dentist out of the calendar", True), ("take the dentist off", True),
+    ("get the dentist off my calendar", True), ("get the car out of the garage", False),
     ("i don't need the dentist anymore", True), ("get rid of the dentist", True)])
 def test_a_delete_needs_words_that_take_away(text, kept):
     item, _ = _mutate(text, action="delete_event")

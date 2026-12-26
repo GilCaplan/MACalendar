@@ -112,6 +112,12 @@ _FRAME_REPAIRS = [
     (re.compile(r"^(\s*(?:please\s+)?remind\s+me\s+(?:[^,;]*?\s)?)that\s+((?:(?:the|my|our)\s+)?[^,;]*?)\s+(?:is|are)\s+due[\s.!]*$", re.I), r"\1about \2"),
     # "... and remind me the day before" was an event of its own
     (re.compile(r"\b(remind\s+me)\s+the\s+(?:day|night)\s+before(?=[\s.!]*$)", re.I), r"\1 a day before"),
+    # five ways of saying it is off: each was filed as a to-do, or booked
+    (re.compile(r"^\s*(?:please\s+)?(?:take|get)\s+((?:the|my)\s+\S.*?)\s+(?:out\s+of|off(?:\s+of)?)\s+(?=(?:my|the)\s+(?:calendar|diary|agenda|schedule)\b)", re.I), r"remove \1 from "),
+    (re.compile(r"^\s*(?:i|we)\s+(?:don['\u2019]?t|do\s+not)\s+need\s+(?!to\b)((?:the|my|our)\s+[^,;?]+?)\s+any\s?more[\s.!]*$", re.I), r"cancel \1"),
+    (re.compile(r"^\s*(?:we|i)(?:['\u2019]re|['\u2019]m|\s+are|\s+am)\s+not\s+doing\s+((?:the|my|our)\s+[^,;?]+?)(?:\s+any\s?more)?[\s.!]*$", re.I), r"cancel \1"),
+    (re.compile(r"^\s*(?:please\s+)?forget\s+(?:about\s+)?((?:the|my|our)\s+[^,;?]+?)[\s.!]*$", re.I), r"cancel \1"),
+    (re.compile(r"^\s*(?:there(?:['\u2019]s|\s+is)\s+)?no\s+need\s+to\s+([a-z]+\s+[^,;?]+?)(?:\s+any\s?more)?[\s.!]*$", re.I), r"remove \1 from my list"),
     # "longer by 15 minutes" made it 15 minutes long
     (re.compile(rf"^(\s*(?:please\s+)?make\s+\S.*?)\s+(longer|shorter)\s+by\s+({_AMOUNT})", re.I), r"\1 \3 \2"),
     # "a weekly call with tomas on wednesdays" was a series called "tomas"
