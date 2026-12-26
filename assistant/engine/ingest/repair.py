@@ -289,6 +289,10 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*(?:please\s+)?(?:stop|end)\s+(?:the\s+|my\s+)?([^,;:.?!]+?)\s+series[\s.!]*$", re.I), r"delete the \1 series"),
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+is\s+due\s+((?:on\s+)?(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)\s+of\s+(?:every|each|the)\s+month|every\s+\w+)[\s.!]*$", re.I), r"add a task \1 \2"),
     (re.compile(r"^\s*(?:please\s+)?undo[\s.!]*$", re.I), "undo that"),
+    # "make the kickoff from 4 to 6" added a second kickoff (2026-12-26)
+    (re.compile(rf"^\s*(?:please\s+)?make\s+((?:the|my)\s+[^,;:.?!]+?)\s+(?:go\s+|run\s+|be\s+)?from\s+({_DIGIT_HOUR})\s*(?:to|until|till|-)\s*({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
+    # "cancel whatever I have on tuesday at 2" looked for an event called "whatever"; an hour is needed
+    (re.compile(rf"^(\s*(?:please\s+)?(?:cancel|delete|remove|move|reschedule)\s+)(?:whatever|what|the\s+thing)\s+(?:i\s+have|i've\s+got|is|there\s+is)\s+(?=(?:on\s+)?{_A_DAY}\s+at\s+\d|at\s+\d)", re.I), r"\1the event "),
     # both ends said: only the first was kept, and "start at 4 and end at 6" booked an event called "end"
     (re.compile(rf"^\s*(?:please\s+)?(?:make|have|let)\s+((?:the|my)\s+[^,;:.?!]+?)\s+(?:start|begin)\s+at\s+({_DIGIT_HOUR})\s+and\s+(?:end|finish)\s+at\s+({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
     (re.compile(rf"^\s*(?:please\s+)?(?:move|change|shift|reschedule)\s+(?!(?:it|this|that|them)\b)([^,;:.?!]+?)\s+to\s+(?:from\s+)?({_DIGIT_HOUR})\s*(?:to|until|till|-)\s*({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
