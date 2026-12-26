@@ -470,13 +470,13 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                 except ValueError:
                     args = {}
             if name == "propose":
-                command = _checks.FIELDS.sub("", " ".join(str(args.get("command") or "").split()))[:200]
+                command = _checks.command(args.get("command"), asked)
                 other = _words.another(command, asked, [near, *(str(m["content"] or "") for m in messages if m["role"] != "user")])
-                wrong = other == "wrong"
+                wrong = _checks.SWAP if command.lower().startswith("swap ") else _checks.ANOTHER if other == "wrong" else ""
                 if command and not wrong:
                     proposals.append(command)
                     doing.step("Offering a change", "look", f"For you to confirm: {command}")
-                result = {"error": _checks.ANOTHER if wrong else "command is empty"} if wrong or not command else \
+                result = {"error": wrong or "command is empty"} if wrong or not command else \
                     {**_facts.OFFERED, "note": _checks.BY_ITS_NAME} if other else _facts.OFFERED
                 steps.append({"tool": "propose", "args": {"command": command}, **({"error": result["error"]} if wrong else {})})
             else:
@@ -500,9 +500,11 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         text = PRIVATE
     if not proposals and text != PRIVATE and (asked_change := _words.change_asked(asked, now.date())) \
             and not (_words.named_to_go(asked_change) and _checks.NOT_THERE.search(text)):
-        proposals.append(asked_change)             # they asked for it and the model only said so (T35 lab)
+        proposals.append(asked_change := _checks.command(asked_change))             # they asked for it and the model only said so (T35 lab)
         doing.step("Offering a change", "look", f"For you to confirm: {asked_change}")
         text = text.replace("\n\n" + _checks.NOT_OFFERED, "")
+    if proposals:
+        text = _checks.only_offered(text)
     into = _tongue.into(cfg, s, asked, model, call)
     _done(store, db, tid, s, doing, text, found, asked, now, steps=steps, proposals=proposals, into=into, voice=voice,
           read=_tools.names_read(db, s["tabs"], now.date(), asked))

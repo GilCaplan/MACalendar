@@ -162,6 +162,35 @@ def test_two_names_are_two_things(say, fresh_calendar):
     assert name_it("delete milk and cookies party") == "delete milk and cookies party" and before
 
 
+def test_all_the_names_with_one_day_are_taken(say, fresh_calendar):
+    """"Cancel A, B and C on Monday" took off A and said nothing of the others (2026-12-26)."""
+    for said in ("add eye test on monday at 3", "add yoga on monday at 6", "add physio on monday at 11"):
+        say(said)
+    assert name_it("cancel eye test, physio, and yoga on monday") == "cancel the eye test on monday and cancel the physio on monday and cancel the yoga on monday"
+    say("cancel eye test and yoga on monday")
+    assert not fresh_calendar.search_events("eye test") and not fresh_calendar.search_events("yoga") and fresh_calendar.search_events("physio")
+
+
+def test_names_keep_the_capitals_they_were_said_with(say, fresh_calendar):
+    say("Book dinner with Ada tomorrow at 8pm")
+    assert [e["title"] for e in fresh_calendar.search_events("dinner")] == ["dinner with Ada"]
+    say("Rename dinner with Ada to Supper with Ada")
+    assert [e["title"] for e in fresh_calendar.search_events("supper")] == ["Supper with Ada"]
+    say("Change the supper place to Cafe Birch")
+    assert fresh_calendar.search_events("supper")[0]["location"] == "Cafe Birch"
+
+
+@pytest.mark.parametrize("value, said, want", [
+    ("dinner with ada", "Dinner with Ada tomorrow", "dinner with Ada"), ("call noga", "Ok. Call Noga at 5", "call Noga"),
+    ("Dinner With Ada", "dinner with ada", "Dinner With Ada"), ("physio", "PHYSIO", "physio"), ("gym", "Gym at 5", "gym")])
+def test_a_first_word_is_no_name(value, said, want):
+    from types import SimpleNamespace
+
+    from assistant.common.naming import keep_capitals
+    keep_capitals(one := SimpleNamespace(title=value, attendees=[]), said)
+    assert one.title == want
+
+
 @pytest.mark.parametrize("said, eye, yoga", [
     ("move eye test to 5 and move yoga to 8", ("2026-12-27", "17:00"), ("2026-12-28", "20:00")),          # both at 5
     ("move eye test to 5 and move yoga to wednesday", ("2026-12-27", "17:00"), ("2026-12-30", "18:00")),  # an event called "wednesday"

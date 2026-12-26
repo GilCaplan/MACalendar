@@ -1795,7 +1795,7 @@ filed: the shared-verb gold conflict, "schedule" as a calendar signal
 inside a to-do title, "forget X, i'd rather Y", the "put X and Y on my
 list" destination, an extend's missing duration field and the floor date
 copied to `new_date`, lead-time tails as junk todos on the fast path, and
-the fast path lowercasing every title (a name loses its capital).
+the fast path lowercasing every title (a name loses its capital; fixed 2026-12-26 where the change is made).
 
 ## SEGMENTATION — implementation fixes landed, 2026-09-20
 

@@ -248,6 +248,8 @@ _FRAME_REPAIRS = [
      lambda m: "what do I have " + (m[1] if re.match(r"on\b|today|tonight|tomorrow", m[1], re.I) else f"on {m[1]}")),
     (re.compile(r"^\s*(?:on\s+)?which\s+(?:day|date)\s+is\s+(?=(?:the|my|our)\s+\S)", re.I), "when is "),
     (re.compile(r"^\s*is\s+((?:the\s+|my\s+|our\s+)?(?!(?:it|that|this|there)\b)\S+(?:\s+\S+){0,3}?)\s+still\s+(?:on|happening|going\s+ahead)[\s?.!]*$", re.I), r"when is \1"),
+    # "change the dinner place to Cafe Birch" looked for an event called "dinner place" (2026-12-26)
+    (re.compile(r"^\s*(?:please\s+)?(?:change|set|update)\s+(?:the|my)\s+(?!(?:location|place|address|venue)\b)([\w' ]+?)(?:'s)?\s+(?:place|location|address|venue)\s+to\s+(?=\S)", re.I), r"change the location of \1 to "),
     (re.compile(rf"^\s*((?:am\s+i|are\s+we)\s+(?:free|available))\s+for\s+(lunch|dinner)\s+(?=(?:on\s+)?{_A_DAY}[\s?.!]*$)", re.I), lambda m: f"{m[1]} at {'1pm' if m[2].lower() == 'lunch' else '7pm'} "),
     (re.compile(r"^\s*start\s+((?:the|my|our)\s+\S+(?:\s+\S+){0,3}?)\s+at\s+(\d[\d:]*(?:\s?[ap]m)?)\s+instead[\s.!]*$", re.I), r"move \1 to \2"),
     (re.compile(r"^\s*(?:please\s+)?(?:make\s+(?:me\s+)?(?:a\s+)?|start\s+a\s+)?(?:new\s+)?list\s+(?=(?:called|named)\s+\S)", re.I), "create a new list "),

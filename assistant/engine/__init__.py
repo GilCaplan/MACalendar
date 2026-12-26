@@ -42,6 +42,7 @@ from typing import Any
 
 from assistant import clock as _clock  # the moment the command was SAID
 from assistant import users as _users
+from assistant.common.naming import keep_capitals
 from assistant.engine import llm as _llm
 
 # ONE ALIAS PER BOX in the chain (DOCUMENTATION/ENGINE_REWIRE.md):
@@ -797,6 +798,7 @@ def _commit(state: EngineState, cfg) -> None:
         try:
             ev_before, td_before = ctx.last_event_id, ctx.last_todo_id
             touched_before = ctx.touched_seq
+            keep_capitals(item.intent, state.raw_text)
             try:
                 result = action_cls().execute(item.intent, cfg)
             except TargetNotFound as nf:
@@ -822,6 +824,7 @@ def _commit(state: EngineState, cfg) -> None:
                     _report_not_found(state, item, pretty, nf.message)
                     continue
                 item.action, item.intent = replacement
+                keep_capitals(item.intent, state.raw_text)
                 action_cls = registry.get(item.action)
                 if action_cls is None:
                     state.messages.append(nf.message)
