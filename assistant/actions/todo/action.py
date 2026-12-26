@@ -425,7 +425,8 @@ class UpdateTodoAction(BaseAction):
         if intent.new_list:                         updates["list"] = intent.new_list
         if intent.new_priority:                     updates["priority"] = intent.new_priority
         if intent.new_due_date is not None:         updates["due_date"] = intent.new_due_date
-        if intent.new_notes is not None:            updates["notes"] = intent.new_notes
+        if intent.new_notes is not None:            # added to what is written there, never over it
+            updates["notes"] = "\n".join(filter(None, ((todo.get("notes") or "").strip(), intent.new_notes)))
 
         if not updates:
             return f"No changes specified for '{todo['title']}'."
@@ -647,6 +648,13 @@ class QueryTodoAction(BaseAction):
                 return f"You have no list or tag called '{intent.tag}'."
             pending = [t for t in pending if tags[0] in (t.get("tags") or [])]
             return f"{tags[0]}: {', '.join(t['title'] for t in pending)}." if pending else f"Nothing is on your {tags[0]} list."
+        if intent.due:
+            from assistant.actions.calendar.action import _fmt_date as _day
+            first, last = intent.due
+            found = sorted((t for t in pending if first <= (t.get("due_date") or "") <= last), key=lambda t: t["due_date"])
+            days = ("" if last == "9999-12-31" else f" on {_day(first)}" if first == last else f" from {_day(first)} to {_day(last)}")
+            said = [t["title"] if first == last else f"{t['title']}, {_day(t['due_date'])}" for t in found]
+            return f"Due{days}: {'; '.join(said)}." if found else f"No to-do is due{days}."
         if intent.overdue:
             pending = [t for t in pending if t.get("due_date") and t["due_date"] < _clock.today().isoformat()]
 
