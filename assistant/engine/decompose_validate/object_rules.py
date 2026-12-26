@@ -256,10 +256,35 @@ def _rule_each_day_listed(state, item, intent, today, now) -> None:
 _SAYS_AN_END = re.compile(r"\b(?:until|till|til|through|thru|to|for|end(?:s|ing)?|by|next|up)\b|\d\s*(?:times|weeks|days|months)", re.I)
 
 
+#: "move yoga tomorrow to 9pm", "push the call on monday by an hour": what comes before the "to"
+_BEFORE_THE_TO = re.compile(r"\b(?:move|push|shift|change|reschedule|bring|postpone|switch)\s+(?P<what>.+?)\s+(?:(?:to|by|for)\b|(?=(?:an?|one|two|three|half|\d+)\s+(?:an?\s+)?(?:hour|minute|min)))(?P<to>.*)$", re.I)
+
+
+def _the_day_it_is_on(state, item, intent, now) -> bool:
+    """A day said right after the name is the day the event is ON, not where it goes:
+    "move my last event tomorrow to 9pm" moved another event to tomorrow (2026-12-26)."""
+    from assistant.engine.decompose_validate.resolve import resolve_date
+    from assistant.engine.segmentation.fastseg.fastseg import find_time_refs
+    m = _BEFORE_THE_TO.search((state.text if len(state.items) == 1 else item.text) or "")
+    refs = find_time_refs(m["what"]) if m and intent.new_date and not intent.match_date else []
+    if not refs or refs[-1].end < len(m["what"].rstrip()) or not refs[-1].start:
+        return False
+    day = resolve_date(m["what"][refs[-1].start:], now.date())
+    if not day or day != intent.new_date:
+        return False
+    said = m["what"][refs[-1].start:].lower().strip()
+    intent.match_title = re.sub(rf"\s+(?:on\s+)?{re.escape(said)}$", "", intent.match_title or "", flags=re.I)
+    intent.match_date, intent.new_date = day, resolve_date(m["to"], now.date())
+    state.add_fix("validate", "moved_to_the_coming_one", "", day, note="the day says which one")
+    return True
+
+
 def _rule_moved_to_the_coming_one(state, item, intent, now) -> None:
     """"Move piano to friday", said on a Friday, is the next one: it went to today,
     at an hour already gone (2026-12-26). An hour still to come keeps today."""
     from assistant.engine.decompose_validate.resolve import week_on_if_gone
+    if hasattr(intent, "new_date") and _the_day_it_is_on(state, item, intent, now):
+        return
     field = "new_date" if hasattr(intent, "new_date") else "new_due_date"
     m = re.search(r"\bto\s+(?!this\b).*", (state.text if len(state.items) == 1 else item.text) or "", re.I)
     was = getattr(intent, field, None)

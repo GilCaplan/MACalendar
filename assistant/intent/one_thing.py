@@ -25,6 +25,9 @@ _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
     (rf"^how\s+long(?:{_IS}|\s+(?:does|will)\s+){_NAME}(?:\s+(?:last|take|be))?{_END}", "length"),
     (rf"^who(?:{_IS}|\s+)(?:coming\s+to|going\s+to|invited\s+to|joining|attending|at|in)\s+{_NAME}{_END}", "who"),
     (rf"^how\s+many\s+times\s+(?:do\s+i\s+have|am\s+i\s+(?:doing|at|going\s+to))\s+{_NAME}{_END}", "count"),
+    (rf"^when\s+(?:am|are|will|do)\s+(?:i|we)\s+(?:seeing|meeting|see|meet)(?:\s+with)?\s+(?:next\s+)?{_NAME}(?:\s+next)?{_END}", "when"),
+    (rf"^when\s+did\s+(?:i|we)\s+last\s+(?:see|meet)(?:\s+with)?\s+{_NAME}{_END}", "last"),
+    (rf"^(?:do\s+(?:i|we)\s+have|have\s+i\s+got|is\s+there|are\s+there)\s+(?:anything|something|any\s+plans|plans|any\s+meetings?|any\s+events?)\s+with\s+{_NAME}{_END}", "any"),
     (rf"^do\s+(?:i|we)\s+(?:still\s+)?have\s+(?!to\b){_NAME}{_END}", "any")))
 
 _FREE = re.compile(r"^\s*(?:am\s+i|are\s+we)\s+(free|available|busy|booked)\b", re.I)
@@ -36,6 +39,7 @@ _TIME_FOR = re.compile(
     rf"^(?:(?:when|where)\s+(?:do|will)\s+i\s+have\s+(?:{_A_GAP})|(?:when|where)\s+(?:can|could|should)\s+i\s+(?:fit|squeeze)\b"
     rf"|(?:do\s+i\s+have|have\s+i\s+got|is\s+there|are\s+there|find(?:\s+me)?)\s+(?:{_A_GAP})(?:\s+(?:free|open|for|to|on|this|next|today|tomorrow|in|between)\b|\s*[?.!]*$)"
     rf"|(?:what(?:'s|\s+is)|when(?:'s|\s+is))\s+my\s+(?:first|next)\s+(?:free|open)\s)", re.I)
+_DATE_OF = re.compile(r"^what(?:'s|\s+is)?\s+(?:the\s+)?(?:date|day(?:\s+of\s+the\s+week)?)\s+(?:is\s+|will\s+it\s+be\s+|is\s+it\s+)?(?:on\s+)?(?:(?:this|next|the)\s+)?(?:today|tomorrow|\w+day|\d{1,2}(?:st|nd|rd|th)?(?:\s+(?:of\s+)?\w+)?|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)\s*[?.!]*$", re.I)
 _DAY_EDGE = re.compile(r"^(?:when|what\s+time)\s+(?:do|will)\s+(?:i|we)\s+(start|begin|finish|end)(?=\s+(?:on|today|tomorrow|this|next)\b|[\s?.!]*$)", re.I)
 _SIDE = re.compile(r"\b(after|before)\s+(?:about\s+)?(\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)?|noon|midday|lunch(?:time)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I)
 _REST = re.compile(r"\b(?:left|remaining|the\s+rest\s+of|still\s+to\s+come)\b.*\b(?:today|tonight|day)\b", re.I)
@@ -63,6 +67,8 @@ def asked(text: str, generic: frozenset | set = frozenset()) -> dict:
         return {"about": "gaps", "minutes": minutes(long[0].replace("-", " ")) if long else None}
     if m := _DAY_EDGE.search(low):
         return {"about": "starts" if m[1].lower() in ("start", "begin") else "ends"}
+    if _DATE_OF.search(low):
+        return {"about": "date"}
     if _REST.search(low):
         return {"about": "rest"}
     for shape, about in _SHAPES:

@@ -1,6 +1,7 @@
 """Calendar voice actions — create, update, and delete events."""
 
 import datetime as _dt_module
+import re as _re
 from typing import ClassVar
 
 from assistant import clock as _clock  # the moment the command was SAID
@@ -265,6 +266,11 @@ class DeleteEventAction(BaseAction):
         if intent.within:
             return _named_in(db, intent)
         event = _find_event(db, intent.match_title or "", intent.match_date, intent.match_start_time)
+        if event and (m := _BY_ITS_PLACE.match(intent.match_title or "")) and (what := m["what"].lower()) in ("meeting", "appointment") \
+                and not event.get("attendees") and what not in event["title"].lower():
+            # "my next meeting" when what is next is "Pack for the cabin": named, not deleted
+            return (f"That would be '{event['title']}' on {_fmt_date(event['date'])} at {_fmt_time(event['start_time'])}. "
+                    "Say its name to delete it; nothing was changed.")
         if intent.whole_series and event:
             event = _its_series(db, event)
         if event is None:
@@ -296,6 +302,8 @@ class DeleteEventAction(BaseAction):
         context_memory.clear_event()
         if event.get("series_id") and not (other or intent.match_date or intent.match_start_time):
             other = f" That was the one on {_fmt_date(event['date'])}; the rest of the series stays."
+        if _BY_ITS_PLACE.match(intent.match_title or ""):
+            other = f" It was on {_fmt_date(event['date'])} at {_fmt_time(event['start_time'])}."
         return f"Deleted '{event['title']}' from your calendar." + other
 
 
@@ -401,6 +409,8 @@ class QueryScheduleAction(BaseAction):
         from assistant.actions.calendar import questions
         if intent.title:
             return questions.about_one(db, intent, target_date, last or target_date, day_label)
+        if intent.about == "date":
+            return f"{target_date:%A, %-d %B %Y}."
         events = db.get_events_between(target_date, last or target_date)
         if not last and intent.at:
             return questions.at_an_hour(events, intent, day_label)
@@ -545,6 +555,24 @@ def _another_one(db, event: dict, intent) -> str:
             f" at {_fmt_time(other[0]['start_time'])}, left as it is.")
 
 
+#: "my first meeting on monday", "my next event": found by where it comes, not by a name
+_BY_ITS_PLACE = _re.compile(r"^(?:the\s+|my\s+)?(?P<which>first|earliest|last|latest|next)\s+(?:(?:scheduled|calendar|calender|upcoming)\s+)?(?P<what>event|meeting|appointment|thing|entry)\b(?:\s+(?:on|from|in)\s+(?:my|the)\s+\w+)?$", _re.I)
+
+
+def _by_its_place(db, which: str, day: str | None) -> dict | None:
+    """First and last need a day: "move my last event tomorrow" moved the one touched
+    before it (2026-12-26). With none, "the last event" is that one."""
+    today, now = _clock.today().isoformat(), _clock.now().strftime("%Y-%m-%d %H:%M")
+    if which == "next":
+        ahead = [e for e in db.events_nearest(today) if f"{e['date']} {e['start_time']}" > now and (not day or e["date"] == day)]
+        return min(ahead, key=lambda e: (e["date"], e["start_time"]), default=None)
+    if not day:
+        known = context_memory.last_event_id if which in ("last", "latest") else None
+        return db.get_event(known) if known is not None else None
+    there = sorted((e for e in db.find_events_at(day) if (e["start_time"], e["end_time"]) != ("00:00", "23:59")), key=lambda e: e["start_time"])
+    return there[0 if which in ("first", "earliest") else -1] if there else None
+
+
 def _find_event(db, match_title: str, match_date: str | None, match_start_time: str | None = None) -> dict | None:
     """
     Find the best-matching event by title and optional date.
@@ -552,6 +580,9 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     Resolves anaphoric pronouns via context memory.
     """
     import re
+
+    if m := _BY_ITS_PLACE.match(match_title or ""):
+        return _by_its_place(db, m["which"].lower(), match_date)
 
     # Empty title: only the day and the clock say which. With no day it is
     # today's or the next one coming, never an old one, and two different
