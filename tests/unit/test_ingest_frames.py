@@ -181,6 +181,11 @@ def test_how_long_a_series_runs(said, read):
     ("add garlic bread milk and eggs", "add garlic bread milk and eggs"), ("add milk and eggs", "add milk and eggs"),
     ("add bread rent and milk", "add bread rent and milk"),
     ("remind me on friday that rent is due", "remind me on friday about rent"),                    # a to-do called "rent is"
+    ("study algorithms sunday 10 to 12 and physics 1 to 3", "study algorithms sunday from 10 to 12 and physics from 1 to 3"),   # one event
+    ("buy 2 to 3 apples and 4 to 5 pears", "buy 2 to 3 apples and 4 to 5 pears"),
+    ("gym sunday from 6 to 7 and yoga from 8 to 9", "gym sunday from 6 to 7 and yoga from 8 to 9"),
+    ("dentist on the 14th at 3 and remind me the day before", "dentist on the 14th at 3 and remind me a day before"),           # an event of its own
+    ("remind me the day before the wedding", "remind me the day before the wedding"),
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read

@@ -27,7 +27,7 @@ CLAUSE = re.compile(
     # reader missed were these two wordings.
     r"(?:set|add|create|put)\s+(?:up\s+)?(?:a\s+|an\s+)?(?:reminder|alert|notification)\s+|"
     r"(?:remind|alert|notify|ping|buzz|nudge|warn)\s+me\s+|"
-    r"with\s+(?:a\s+)?)"
+    r"with\s+(?:an?\s+)?(?:reminder|alert)\s+(?=(?:an?|one|two|half|\d+)\b)|with\s+(?:a\s+)?)"
     r"(?:of it\s+|about it\s+)?"
     r"(?P<n>\d+|a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|half an?|quarter of an?)?\s*"
     r"(?P<u>minutes?|mins?|hours?|hrs?|days?|weeks?)\s*"
