@@ -249,11 +249,12 @@ _SMALL = re.compile(r"(?:(?:ok(?:ay)?|great|cool|nice|perfect|thanks?(?: you)?(?
 #: a clause that asks for something to be made or moved; deleting is left to the model and the engine,
 #: never offered from words alone (a guess at what to delete is the one guess not allowed)
 _CHANGE = re.compile(r"^(?:(?:please|pls|also|and|then|can you|could you|would you|will you)[\s,]+)*"
-                     r"((?:add|put|book|schedule|create|set up|plan(?! (?:my|the|our) (?:\w+day|day|week|weekend|month|morning|afternoon|evening)\b)|remind me(?! (?:what|when|where|who|how|which|why|if|whether)\b)|move|reschedule|push)\b(?! (?:something|anything|one of|some of)\b).+)$", re.I)
+                     r"((?:add|put|book|schedule|create|set up|plan(?! (?:my|the|our) (?:\w+day|day|week|weekend|month|morning|afternoon|evening)\b)|remind me(?! (?:what|when|where|who|how|which|why|if|whether)\b)|move|reschedule|push|buy)\b(?! (?:something|anything|one of|some of)\b).+"
+                     r"|(?:reply to|email|call|text|pay|submit|send|hand in|return|finish)\b.+\bby (?:(?:next )?\w+day|tomorrow|tonight|the \d+).*)$", re.I)
 _SPLIT = re.compile(r"([?!;\n]+|\.(?:\s+|$)|,?\s+\b(?:also|and also|and then)\b\s+)", re.I)
 _REQUEST = re.compile(r"(?:(?:also|and|then)[\s,]+)*(?:please|pls|can|could|would|will)\b", re.I)
 #: these ask for a change whatever follows; "plan", "put", "book" and "schedule" have other uses
-_PLAINLY = re.compile(r"(?:add|remind me|reschedule|move(?! on\b))\b", re.I)
+_PLAINLY = re.compile(r"(?:add|buy|remind me|reschedule|move(?! on\b)|(?:reply to|email|call|text|pay|submit|send|hand in|return|finish)\b.+\bby)\b", re.I)
 _HOUR = re.compile(r"\bat \d|\d:\d\d|\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|morning|afternoon|evening|night)\b", re.I)
 _THAT_DAY = re.compile(r"\b(?:that day|on that day|the same day)\b", re.I)
 
@@ -312,10 +313,13 @@ def named_to_go(question: str) -> set[str]:
     return set(re.findall(r"\b[^\W\d]\w+", _WHEN.sub(" ", m[1].lower().replace("'s", "")))) - _NO_NAME if m else set()
 
 
+_ENDS_A_SERIES = re.compile(r"^\W*(?:please )?(?:stop|end) (?:the |my )?\S.* series\W*$", re.I)
+
+
 def called_off(question: str) -> bool:
     """"We're not doing the planning": a change asked for with no word of command in it."""
     q = question.replace("\u2019", "'")
-    return bool(_CALLED_OFF.match(q) and named_to_go(q))
+    return bool(_CALLED_OFF.match(q) and named_to_go(q) or _ENDS_A_SERIES.match(q))
 
 
 def another(command: str, question: str, read: list[str]) -> str:

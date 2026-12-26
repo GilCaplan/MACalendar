@@ -776,9 +776,21 @@ def test_a_day_so_far_on_is_counted_by_the_engines_reader(q, n):
     ("am I free tomorrow, also book a haircut at 4pm?", "book a haircut at 4pm on Tuesday 4 March"),
     ("Plan my week?", ""), ("Put simply, am I busy tomorrow?", ""), ("Create a summary of my week", ""),
     ("Book club: when is it?", ""), ("Schedule for tomorrow?", ""), ("Plan my week.", ""),
-    ("could you book lunch with Noga tomorrow?", "book lunch with Noga tomorrow")])
+    ("could you book lunch with Noga tomorrow?", "book lunch with Noga tomorrow"),
+    # "I'll let you know by Monday" was the whole answer (2026-12-26)
+    ("Reply to Noa by Monday.", "Reply to Noa by Monday"), ("Buy milk and add gym on Tuesday at 7am.", "Buy milk and add gym on Tuesday at 7am"),
+    ("Reply to Noa for me", ""), ("What should I send by Monday?", "")])
 def test_a_change_asked_for_in_a_question_is_read_in_their_words(q, want):
     assert question.change_asked(q, TODAY) == want
+
+
+def test_events_with_no_place_are_looked_for(st, db):
+    day = dt.date.today() + dt.timedelta(days=2)
+    from assistant.features.ask import tools
+    seen = []
+    said = "\n".join(tools.asked_also(db, {}, "Is anything in my calendar without a place?", day, seen))
+    assert "Events with no place written" in said
+    assert "no place" not in "\n".join(tools.asked_also(db, {}, "What place is lunch at?", day, seen))
 
 
 def test_a_change_asked_for_is_offered_when_the_model_only_says_so(st, db):
@@ -786,6 +798,9 @@ def test_a_change_asked_for_is_offered_when_the_model_only_says_so(st, db):
     cid, said = _ask(st, db, "what's on Friday? also put gym at 16:00 that day", call)
     friday = dt.date.today() + dt.timedelta(days=(4 - dt.date.today().weekday()) % 7)
     assert said["proposals"] == [f"put gym at 16:00 on Friday {friday.day} {friday:%B}"]
+    call, _ = _model({"content": "I'll let you know by Monday."})
+    _cid, promised = _ask(st, db, "Reply to Noa by Monday.", call)
+    assert promised["proposals"] == ["Reply to Noa by Monday"] and "let you know" not in promised["text"] and promised["text"]
     call, _ = _model({"content": "Nothing on Friday."})
     _cid, plain = _ask(st, db, "what's on Friday?", call)
     assert plain["proposals"] == []

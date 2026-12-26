@@ -375,7 +375,7 @@ def test_by_noon_keeps_its_day(say, fresh_calendar):
 
 @pytest.mark.parametrize("said, hours", [
     ("make the kickoff start at 4 and end at 6", ("16:00", "18:00")), ("move the kickoff to 9 to 11", ("09:00", "11:00")),
-    ("move the kickoff to 9am until 10am", ("09:00", "10:00")), ("the kickoff should last two hours", ("15:00", "17:00"))])
+    ("move the kickoff to 9am until 10am", ("09:00", "10:00")), ("change kickoff to monday 2026-12-28 at 4 and end at 6", ("16:00", "18:00")), ("the kickoff should last two hours", ("15:00", "17:00"))])
 def test_both_ends_of_a_change(say, fresh_calendar, said, hours):
     say("add kickoff on monday at 3")
     say(said)

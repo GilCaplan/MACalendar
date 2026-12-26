@@ -1986,7 +1986,7 @@ long, where, who, its category, how it repeats, its notes.
 either spelling, the short one or the full one, and the model is told what it stands for
 (`VocabStore.shorthand_in`). Titles and questions are never rewritten.
 **An offered change is for the thing you named**: asked to delete "my call with Maya", it never offers
-to delete another call; "we're not doing the planning" is offered as a cancel, not only noted; and a
+to delete another call; "we're not doing the planning" is offered as a cancel, not only noted; "reply to Noa by Monday" is offered as a to-do; and a
 question about two weeks ("this week, and last week?") reads each apart with its own count (`question.py`).
 An offer is one command, as the engine reads it: a swap is two moves, and a question asked with it is answered, not
 put in the command. It keeps the hour you said, and "make it 2" is offered as the whole command. "When is my next free evening?" is worked out from the calendar.
