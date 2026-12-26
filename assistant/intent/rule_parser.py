@@ -961,8 +961,13 @@ def _split_intents(doc) -> list:
         subtree_tokens = sorted(verb.subtree, key=lambda t: t.i)
         start = max(subtree_tokens[0].i, prev_end)
         end = subtree_tokens[-1].i + 1
-        if idx < len(split_verbs_sorted) - 1:
-            end = min(end, split_verbs_sorted[idx + 1].i)
+        # Up to the next verb, whatever hangs where: in "buy milk and add gym on tuesday
+        # at 7am" the "am" was read as the buying's, and the gym was put at 7 pm (2026-12-26).
+        last = idx == len(split_verbs_sorted) - 1
+        nxt = len(doc) if last else split_verbs_sorted[idx + 1].i
+        while not last and nxt > end and (doc[nxt - 1].is_punct or doc[nxt - 1].dep_ == "cc" or doc[nxt - 1].lower_ in ("then", "also", "and", "please")):
+            nxt -= 1
+        end = nxt if last or nxt > end else min(end, nxt)
         if start < end:
             spans.append(doc[start:end])
             prev_end = end

@@ -551,6 +551,25 @@ def _asked_straight(text: str) -> str:
     return (f"{m['ask']} {be} {m['what']}" if be in ("is", "are") else f"{m['ask']} does {m['what']} {be.rstrip('s')}") + (m["day"] or "")
 
 
+_DAY_SAID = r"(?:(?:this|next)\s+)?(?:today|tomorrow|tonight|(?:sun|mon|tues|wednes|thurs|fri|satur)day)(?:\s+(?:morning|afternoon|evening))?"
+_AND_IS_FREE = re.compile(rf"(?P<and>^|\band\s+)is\s+(?P<day>{_DAY_SAID})\s+(?:free|open|empty|clear)\b", re.I)
+_IS_IT_ON = re.compile(rf"^\s*is\s+(?P<what>(?!(?:any|some|every|it\b|that\b|this\b|there\b|{_DAY_SAID}))[^,;?]+?)\s+(?:still\s+)?(?:on|at)\s+(?P<when>{_DAY_SAID}|(?:\d{{1,2}}(?::\d\d)?(?:\s*[ap]\.?m)?))[\s?.!]*$", re.I)
+
+
+_AND_INVITE = re.compile(r"^(?P<all>\s*(?:please\s+)?(?:add|book|schedule|create|set\s+up|plan|put)\s+(?!.*\bwith\b)[^,;?]+?),?\s+and\s+(?:also\s+)?invite\s+(?P<who>(?!(?:him|her|them|everyone|people)\b)(?:(?!\b(?:to|for|on|at|if|when|then)\b)[^,;?]){2,40}?)[\s.!]*$", re.I)
+
+
+def _asked_of_one(text: str) -> str:
+    """"Is physio on monday" is about the physio: it was told today's events. After
+    "and", "is monday free" was booked as an event called "Free" (2026-12-26)."""
+    if m := _AND_INVITE.match(text):        # it booked "invite noa" at 9 beside the dinner
+        return f"{m['all']} with {m['who']}"
+    if " and " in text.lower():
+        return _AND_IS_FREE.sub(lambda m: f"{m['and']}am I free on {m['day']}", text)
+    m = _IS_IT_ON.match(text)
+    return f"when is {m['what']}" if m and not re.search(r"\b(?:com|be|go|do|work|hav|leav|arriv|meet|see)ing$|\b(?:if|at|on|good|ok|okay|fine)\b", m["what"], re.I) else text
+
+
 def _verb_again(text: str) -> str:
     """"Move physio to wednesday and yoga to thursday": the verb is said once. The
     second was read as something to add (2026-12-26). "... and ask noa to bring a
@@ -678,7 +697,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _said_without_commas(_told_done(_whose_day(_asked_straight(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out))))))))))))))
+    return _said_without_commas(_told_done(_whose_day(_asked_of_one(_asked_straight(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out)))))))))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

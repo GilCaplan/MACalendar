@@ -20,6 +20,8 @@ Deterministic reuse, no LLM here yet:
 
 from __future__ import annotations
 
+import re
+
 from assistant.engine.state import EngineState, Item
 
 # THE TIME SPLITTERS ARE GONE (2026-09-26, Gil: "sure can try"). "walk the dog
@@ -97,12 +99,26 @@ def _strip_reminder_clause(item) -> None:
     item.time = None   # folded into text above
 
 
+_TAKES_AWAY = re.compile(r"^\s*(?:please\s+)?(?:delete|cancel|remove|scrap|erase|rename)\b", re.I)
+
+
+def _no_hour_of_the_next(item) -> None:
+    """"Delete piano and add gym on monday at 7am": segmentation gives a last hour to
+    every part before it, and the piano was looked for today at 7 and not found
+    (2026-12-26). A part that takes something away keeps only what it said itself."""
+    if item.time and _TAKES_AWAY.match(item.text or "") and re.match(r"today\s+\S", item.time) \
+            and not re.search(r"\d|\btoday\b|noon|midnight|o'?clock", item.source or item.text or "", re.I):
+        item.time = None
+
+
 def run(state: EngineState, cfg) -> EngineState:
     from assistant.trace import RULE
 
     out: list = []
     split_notes: list[str] = []
     for item in state.items:
+        if len(state.items) > 1:
+            _no_hour_of_the_next(item)
         if item.kind == "event":
             _strip_reminder_clause(item)
         subs = None

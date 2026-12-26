@@ -310,3 +310,28 @@ def test_a_chore_is_a_to_do_under_its_own_words(say, fresh_calendar, said):
 def test_the_second_verb_and_the_question(said, read):
     from assistant.engine.ingest.repair import repair_command_frames
     assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said", ["buy milk and add gym on tuesday at 7am", "delete piano and add gym on tuesday at 7am"])
+def test_the_morning_said_last_is_kept(say, fresh_calendar, said):
+    say("add piano on sunday at 4")
+    say(said)
+    assert _at(fresh_calendar, "gym") == [("2026-12-29", "07:00")]
+    assert bool(_at(fresh_calendar, "piano")) == said.startswith("buy")
+
+
+@pytest.mark.parametrize("said", ["if it rains cancel piano", "cancel piano if it rains", "if noa comes add dinner on sunday at 7"])
+def test_nothing_waits_for_an_if(say, fresh_calendar, said):
+    say("add piano on sunday at 4")
+    assert "if" in say(said)
+    assert _at(fresh_calendar, "piano") == [("2026-12-27", "16:00")] and not fresh_calendar.search_events("dinner")
+
+
+@pytest.mark.parametrize("said, read", [
+    ("is physio on monday", "when is physio"), ("is anything on monday", "is anything on monday"), ("is noa coming on sunday", "is noa coming on sunday"),
+    ("what do I have on sunday and is monday free", "what do I have on sunday and am I free on monday"),
+    ("add dinner on sunday at 7 and invite noa", "add dinner on sunday at 7 with noa"),
+    ("add dinner on sunday at 7 and invite noa to lunch", "add dinner on sunday at 7 and invite noa to lunch")])
+def test_asked_and_invited(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read
