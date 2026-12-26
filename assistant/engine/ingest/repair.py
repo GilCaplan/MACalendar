@@ -96,6 +96,20 @@ _AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|sev
 from assistant.intent.amounts import AMOUNT as _AMOUNT
 
 
+def _two_days() -> str:
+    from datetime import timedelta
+
+    from assistant import clock
+    return " and ".join(f"{clock.today() + timedelta(days=n):%A}".lower() for n in (1, 2))
+
+
+def _both_ends(name: str, start: str, end: str) -> str:
+    """A bare end is after its start: 9 to 11 in the morning, 4 to 6 in the afternoon."""
+    if end.isdigit() and int(end) < 13:
+        end += "am" if re.fullmatch(r"\d+(?::\d\d)?(?:\s?am)?", start, re.I) and 8 <= int(re.match(r"\d+", start)[0]) < int(end) < 12 else "pm"
+    return f"move {name} to {start} and extend {name} until {end}"
+
+
 def _in_digits(part: str | None, side: str | None, hour: str) -> str:
     """"quarter", "to", "nine" is 8:45."""
     words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -269,6 +283,16 @@ _FRAME_REPAIRS = [
     # two things to buy, the first in a container: "loaves of bread and a dozen eggs ×2" (2026-12-26)
     (re.compile(r"^(\s*(?:please\s+)?(buy|get|pick\s+up)\s+(?:an?|one|two|three|four|five|six|\d+)\s+(?:loa(?:f|ves)|bottles?|cans?|bags?|box(?:es)?|pack(?:et)?s?|cartons?|jars?|bunch(?:es)?|rolls?|tubes?|kilos?|pounds?|lit(?:er|re)s?)\s+of\s+"
                 r"(?!(?:mac|salt|fish|cookies|peanut|bread)\s+and\s+(?:cheese|vinegar|pepper|chips|cream|butter|jelly)\b)[a-z]+(?:\s+[a-z]+)?)\s+and\s+(?!(?:then|to|also|buy|get|pick|call|go|send|make|take|bring|put|clean|remind|add)\b|(?!(?:an?|the|some|one|two|three|four|five|six|\d+)\b)\w+\s+(?:the|my|our|an?|some|it)\b)(\S[^,]*)$", re.I), r"\1 and \2 \3"),
+    # "change yoga to wednesdays" named it "wednesdays"
+    (re.compile(rf"^\s*(?:please\s+)?(?:change|move|switch|shift)\s+(?!(?:every|all|each|it|this|that|them)\b)(?:(?:the|my)\s+)?([^,;:.?!]+?)\s+to\s+(?:every\s+)?({_A_DAY})s((?:\s+at\s+{_DIGIT_HOUR})?)[\s.!]*$", re.I), r"move every \1 to \2\3"),
+    (re.compile(rf"^\s*(?!{_ASKS})(?:(?:the|my)\s+)?([^,;:.?!]+?)\s+is\s+(?:now\s+)?every\s+({_A_DAY})((?:\s+at\s+{_DIGIT_HOUR})?)\s+(?:from\s+now\s+on|now)[\s.!]*$", re.I), r"move every \1 to \2\3"),
+    (re.compile(r"^\s*(?:please\s+)?(?:stop|end)\s+(?:the\s+|my\s+)?([^,;:.?!]+?)\s+series[\s.!]*$", re.I), r"delete the \1 series"),
+    (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+is\s+due\s+((?:on\s+)?(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)\s+of\s+(?:every|each|the)\s+month|every\s+\w+)[\s.!]*$", re.I), r"add a task \1 \2"),
+    # both ends said: only the first was kept, and "start at 4 and end at 6" booked an event called "end"
+    (re.compile(rf"^\s*(?:please\s+)?(?:make|have|let)\s+((?:the|my)\s+[^,;:.?!]+?)\s+(?:start|begin)\s+at\s+({_DIGIT_HOUR})\s+and\s+(?:end|finish)\s+at\s+({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
+    (re.compile(rf"^\s*(?:please\s+)?(?:move|change|shift|reschedule)\s+(?!(?:it|this|that|them)\b)([^,;:.?!]+?)\s+to\s+(?:from\s+)?({_DIGIT_HOUR})\s*(?:to|until|till|-)\s*({_DIGIT_HOUR})[\s.!]*$", re.I), lambda m: _both_ends(*m.groups())),
+    (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+should\s+(?:be|last|take)\s+({_AMOUNT})(?:\s+long)?[\s.!]*$", re.I), r"make \1 \2 long"),
+    (re.compile(r"\btomorrow\s+and\s+(?:the\s+day\s+after(?:\s+tomorrow)?|the\s+(?:next|following)\s+day)\b", re.I), lambda m: _two_days()),
     # "physio is at 4 now" booked "physio is" (2026-12-26)
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+at\s+({_DIGIT_HOUR})\s+(?:now|instead)[\s.!]*$", re.I), r"move \1 to \2"),
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+({_AMOUNT})(?:\s+long)?\s+((?:on\s+)?{_A_DAY})[\s.!]*$", re.I), r"make \1 \3 \2 long"),
@@ -658,7 +682,7 @@ def _said_without_commas(text: str) -> str:
 
 
 _MONTH_NAME = r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
-_MONTHS_END = re.compile(rf"\b(by|before|at|on|due)\s+(?:the\s+)?end\s+of\s+({_MONTH_NAME})\b(?!\s+\d)", re.I)
+_MONTHS_END = re.compile(rf"\b(by|before|at|on|due|for)\s+(?:the\s+)?end\s+of\s+({_MONTH_NAME})\b(?!\s+\d)", re.I)
 _DAYS_LONG = re.compile(rf"\b(?P<n>two|three|four|five|six|seven|[2-7])[\s-]days?(?:[\s-]long)?\s+(?P<what>(?!(?:a|per|in|of|before|after|from|ago|and|or)\b)[a-z]+(?:\s+[a-z]+){{0,3}}?)\s+(?:(?:starting|beginning)\s+(?:on\s+|from\s+)?|from\s+)"
                         rf"(?P<day>{_MONTH_NAME}\s+\d{{1,2}}(?:st|nd|rd|th)?|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+{_MONTH_NAME})?|{_A_DAY})[\s.!]*$", re.I)
 
@@ -673,7 +697,7 @@ def _whole_days(text: str) -> str:
 
     def last(m) -> str:
         day = resolve_date(f"end of {m[2]}", clock.today())
-        return f"{'on' if m[1].lower() == 'at' else m[1]} {m[2]} {int(day[8:10])}" if day else m[0]
+        return f"{'on' if m[1].lower() in ('at', 'for') else m[1]} {m[2]} {int(day[8:10])}" if day else m[0]
     text = _MONTHS_END.sub(last, text)
     m = _DAYS_LONG.search(text)
     if m and (first := resolve_date(m["day"], clock.today())):

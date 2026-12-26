@@ -371,3 +371,27 @@ def test_by_noon_keeps_its_day(say, fresh_calendar):
     say("return the books by noon on monday")
     assert _at(fresh_calendar, "books") == [("2026-12-28", "12:00")]
     assert "books" in say("what do I have after 11am on monday") and "Monday" in say("what do I have on monday after 5pm")
+
+
+@pytest.mark.parametrize("said, hours", [
+    ("make the kickoff start at 4 and end at 6", ("16:00", "18:00")), ("move the kickoff to 9 to 11", ("09:00", "11:00")),
+    ("move the kickoff to 9am until 10am", ("09:00", "10:00")), ("the kickoff should last two hours", ("15:00", "17:00"))])
+def test_both_ends_of_a_change(say, fresh_calendar, said, hours):
+    say("add kickoff on monday at 3")
+    say(said)
+    one, = fresh_calendar.search_events("kickoff")
+    assert (one["date"], one["start_time"], one["end_time"]) == ("2026-12-28", *hours)
+
+
+def test_tomorrow_and_the_day_after(say, fresh_calendar):
+    say("add gym tomorrow and the day after at 7pm")
+    assert _at(fresh_calendar, "gym") == [("2026-12-26", "19:00"), ("2026-12-27", "19:00")]
+
+
+@pytest.mark.parametrize("said, read", [
+    ("change yoga to wednesdays", "move every yoga to wednesday"), ("yoga is every tuesday at 7 from now on", "move every yoga to tuesday at 7"),
+    ("stop the yoga series", "delete the yoga series"), ("rent is due on the 1st of every month", "add a task rent on the 1st of every month"),
+    ("change yoga to wednesday", "change yoga to wednesday"), ("the report is due on monday", "add the report to my to-do list due on monday")])
+def test_a_series_said_as_one(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read
