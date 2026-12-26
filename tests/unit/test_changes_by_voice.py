@@ -437,3 +437,28 @@ def test_a_change_with_a_week_and_no_day_asks_which(pottery):
 def test_a_week_it_goes_to_is_not_one_it_is_looked_for_in(words, moves):
     from assistant.intent.day_range import part
     assert part(words, dt.date(2026, 12, 25), moves) is None
+
+
+def test_a_to_do_is_moved_noted_and_made_due(tasks):
+    assert tasks("move water the plants to general")[1]["Water the plants"]["list"] == "general"       # refused: "no change"
+    tasks("add a note to buy groceries saying get oat milk")
+    _, rows, new = tasks("add a note to buy groceries saying and eggs")
+    assert (rows["Buy groceries"]["notes"], new) == ("get oat milk\nand eggs", 0)
+    assert tasks("make water the plants due on sunday")[1]["Water the plants"]["due_date"] == "2026-12-27"
+    assert tasks("move buy groceries to tomorrow")[1]["Buy groceries"]["due_date"] == "2026-12-26"
+    assert tasks("what's due on sunday")[0] == "Due on Sunday, Dec 27, 2026: Water the plants."
+
+
+def test_the_name_of_a_new_to_do_is_only_its_name(tasks, fresh_calendar):
+    tasks("add task finish the slides high priority due monday")
+    tasks("add eggs to groceries")
+    new = {t["title"]: t for t in fresh_calendar.get_todos()}
+    assert (new["finish the slides"]["priority"], new["finish the slides"]["due_date"]) == ("high", "2026-12-28")
+    assert new["eggs"]["tags"] == ["Groceries"]
+
+
+def test_moved_to_friday_on_a_friday_is_the_next_one(say, fresh_calendar):
+    say("move piano to friday")                                 # today, three hours ago
+    assert _at(fresh_calendar, "piano") == [("2027-01-01", "18:00", "19:00")]
+    say("move piano to today")
+    assert _at(fresh_calendar, "piano")[0][0] == "2026-12-25"

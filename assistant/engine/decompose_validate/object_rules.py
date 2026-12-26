@@ -256,6 +256,18 @@ def _rule_each_day_listed(state, item, intent, today, now) -> None:
 _SAYS_AN_END = re.compile(r"\b(?:until|till|til|through|thru|to|for|end(?:s|ing)?|by|next|up)\b|\d\s*(?:times|weeks|days|months)", re.I)
 
 
+def _rule_moved_to_the_coming_one(state, item, intent, now) -> None:
+    """"Move piano to friday", said on a Friday, is the next one: it went to today,
+    at an hour already gone (2026-12-26). An hour still to come keeps today."""
+    from assistant.engine.decompose_validate.resolve import week_on_if_gone
+    field = "new_date" if hasattr(intent, "new_date") else "new_due_date"
+    m = re.search(r"\bto\s+(?!this\b).*", (state.text if len(state.items) == 1 else item.text) or "", re.I)
+    was = getattr(intent, field, None)
+    if m and (day := week_on_if_gone(m[0], was, getattr(intent, "new_start_time", None) or "00:00", now)):
+        setattr(intent, field, day)
+        state.add_fix("validate", "moved_to_the_coming_one", str(was), day, note="the day named is today's, a week on")
+
+
 def _rule_series_default_end(state, intent, item=None) -> None:
     """A SERIES WITH NO END GETS A DEFAULT ONE (DEVQA Q57, Gil 2026-09-26:
     *"there should be an end limit, a default"* — daily 2 weeks, weekly 8

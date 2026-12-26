@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 from assistant.intent import amounts as _amounts
 from assistant.intent import day_range as _day_range
 from assistant.intent import one_thing as _one_thing
+from assistant.intent import todo_words as _todo_words
 from assistant.intent.list_split import lead_verb, split_items
 
 logger = logging.getLogger(__name__)
@@ -2202,7 +2203,8 @@ _ROUTE_OVERRIDES = [
                 r"(?:the\s+)?(?:\d{1,2}(?:st|nd|rd|th)?|today|tonight|tomorrow|"
                 r"(?:next|this|coming)\s+\w+|\w+day|\w+\s+eve)\b.*\bas\b"
                 r"(?!\s+(?:done|complete|completed|finished)\b)"), "create_event"),
-    *((p, "update_todo") for p in _PRIORITY_OF),
+    *((p, "update_todo") for p in (*_PRIORITY_OF, *_todo_words.CHANGES)),
+    *((p, "query_todos") for p in _todo_words.ASKS),
     (_UNTICK, "complete_todo"),
     # "what do I need to do today" is the to-do list, which reads the day's events too
     (re.compile(r"^\s*what\s+(?:else\s+)?(?:(?:do|should)\s+i\s+(?:still\s+)?(?:need|have|got)\s+to|should\s+i)\s+do(?:\s+today)?\s*[?.!]*$"), "query_todos"),
@@ -3854,9 +3856,12 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             if pattern.search(span_lower):
                 slots["priority"] = level
                 break
+        slots["titles"] = [_todo_words.bare_title(t) for t in slots.get("titles") or []]
         tags = _todo_tags_from_text(span.text)
         if tags:
             slots["tags"] = tags
+        elif onto := _todo_words.onto_a_tag(span.text, slots["titles"]):
+            slots["titles"], slots["tags"] = onto[0], [onto[1]]
 
     elif action_name in ("delete_todo", "complete_todo", "update_todo"):
         # F6c: the completion funnel "mark X as done" delimits X by the
@@ -3963,6 +3968,7 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
         if re.search(r"\b(?:overdue|late|past\s+due)\b", span_lower):
             slots["overdue"], slots["list_name"] = True, "all"
         slots["include_completed"] = "complete" in span_lower or "done" in span_lower
+        slots.update(_todo_words.asked(span.text, temporal.get("date"), _clock.today()))
 
     # ONE GATE, EVERY PATH (2026-09-20, DEVQA Q26). A create's title is
     # assigned in four places — the subtractive extractor, the phrase
@@ -4011,6 +4017,10 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
     if action_name == "update_todo" and (m := _priority_of(span.text)):
         slots.update(match_title=m[0], new_priority=m[1])
         slots.pop("new_title", None)
+    if action_name == "update_todo" and (new := _todo_words.change(span.text.strip(), temporal.get("date"))):
+        for k in ("new_title", "new_list", "new_due_date", "new_priority"):
+            slots.pop(k, None)
+        slots.update(new)
 
     # A NEEDLE THAT IS NOT A NAME (2026-09-25): the chunk reader took the
     # verb itself when spaCy read it as a noun ("TICK feed the cat off my

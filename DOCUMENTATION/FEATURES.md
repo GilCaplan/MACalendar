@@ -89,6 +89,7 @@ piano", "how long is piano", "when was my last haircut", "do I have piano this w
 "Am I free tomorrow at 3" is a yes or a no, with what comes next; "when am I free tomorrow" gives the free stretches;
 "what's left today" leaves out what is over. "When am I free this week", "do I have time for a run
 tomorrow" and "find me two hours on monday" give the free time, 8 AM to 10 PM, long enough for what was asked.
+"What's due this week" and "what do I need to buy" are answered from the to-dos.
 "Anything after 5 today" and "when do I finish on monday" are answered for those hours.
 
 **What:** "am I free on tuesday afternoon" is answered about those hours of that day; "january 6 in
@@ -125,7 +126,7 @@ morning, when both halves of the day are said; the calendar draws it to the end 
 A part of the day with no hour is its hours: "call mom tonight" is 19:00 to 22:00, or starts at 19:00 for the length said.
 "Movie night" and "game night" are names. "The first monday of the month" is the next one still to come; a monthly
 repeat keeps its date in the month, not its weekday.
-"Every day except friday" repeats on the other days. "Cancel all yoga classes", "delete the yoga series", "move all yoga to 8pm" and "from now on yoga is at 8pm" change every one from today on, and "cancel yoga" says the rest of the series stays. "Cancel yoga this week" names no day, so it changes nothing, says which days have it and asks for one (DEVQA Q22). A phone by itself reads lists of days, "every day except" and "finish X by friday" the same way, and leaves a whole-series change, a swap and an undo unread. "Every day this week" ends on Saturday. "Wake me up at 6:30" is the morning. "5 january 15:20" is the 5th.
+"Every day except friday" repeats on the other days. "Cancel all yoga classes", "delete the yoga series", "move all yoga to 8pm" and "from now on yoga is at 8pm" change every one from today on, and "cancel yoga" says the rest of the series stays. "Move water the plants to general", "make it due on sunday", "add a note to buy groceries saying get oat milk" (added to the notes, never over them) and "add eggs to groceries" (a tag of theirs) change or file the to-do. "Cancel yoga this week" names no day, so it changes nothing, says which days have it and asks for one (DEVQA Q22). A phone by itself reads lists of days, "every day except" and "finish X by friday" the same way, and leaves a whole-series change, a swap and an undo unread. "Every day this week" ends on Saturday. "Wake me up at 6:30" is the morning. "5 january 15:20" is the 5th.
 "Gym on monday and wednesday at 7" books both, and so does "gym mon wed fri"; "gym on monday and yoga on wednesday" is two
 things, a day each. "Meeting 9 to 10:30 on tuesday" is those hours without the word "from", and hours said for one thing stay
 with it. When no time was said, the reply says which it used.

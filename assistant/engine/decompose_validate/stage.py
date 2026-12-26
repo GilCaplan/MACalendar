@@ -235,6 +235,8 @@ def run_objects(state: EngineState, cfg) -> EngineState:
     carried_day = None
 
     for item, action, intent in pairs:
+        if action in ("update_event", "update_todo"):
+            _obj._rule_moved_to_the_coming_one(state, item, intent, _clock.now())
         if action in ("update_event", "delete_event"):
             _target._rule_anaphor_guard(state, intent, tl, rel, action)
             if action == "update_event":
