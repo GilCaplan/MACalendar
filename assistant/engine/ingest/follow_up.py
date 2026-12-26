@@ -53,7 +53,7 @@ def name_it(text: str) -> str:
     same", and those rows noted as the ones meant; else as it was."""
     ctx = ContextMemory()
     got = _read(ctx, text)
-    said, ctx.meant = got or (_renamed(_two_of_them(text)), ())
+    said, ctx.meant = got or (_renamed(_two_of_them(_called_off(text))), ())
     ctx.starts(said, asked=bool(_QUESTION.match(said)))
     return said
 
@@ -126,6 +126,21 @@ def _two_of_them(text: str) -> str:
     drops = re.search(r"(?:delete|cancel|remove)$", lead, re.I) and not tail
     # said the way each list's own reader finds a name best
     return " and ".join(f"{lead} the {n}{tail}" if named(n) <= events else f"{lead} {n}{' from my list' if drops else tail}" for n in names)
+
+
+_OFF = re.compile(rf"^\s*(?:(?:the|my|our)\s+)?(?P<what>[^,;:.?!]+?)(?:'s|\s+is|\s+are)\s+(?:off|not\s+happening|called\s+off)(?P<day>\s+(?:on\s+)?{_DAY})?[\s.!]*$", re.I)
+
+
+def _called_off(text: str) -> str:
+    """"Dinner with Tomas is off": to be cancelled, when one coming event has every word of it."""
+    if not (m := _OFF.match(text)):
+        return text
+    from assistant import clock
+    from assistant.common.naming import says
+    from assistant.db import get_db
+    titles = {_plain(t) for t in get_db().upcoming_event_titles(clock.today().isoformat())}
+    fits = [t for t in titles if all(says(w, t) for w in _plain(m["what"]).split())]
+    return f"cancel {m['what']}{m['day'] or ''}" if len(fits) == 1 else text
 
 
 _INTO = re.compile(r"^\s*(?:please\s+)?(?:change|turn)\s+(?P<old>[^,;?]+?)\s+(?:in)?to\s+(?P<new>[a-z][^,;?]*?)[\s.!]*$", re.I)
