@@ -670,9 +670,12 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
     }
     if not meaningful_words and (match_date or match_start_time):
         kinds = needle_words & _KIND_WORDS
-        if match_date and not match_start_time and kinds:
+        if match_date and kinds:
             of_it = [r for r in db.find_events_at(match_date) if kinds & set(re.findall(r"\w+", r["title"].lower()))]
-            if of_it or kinds - _ANY_KIND:
+            # an hour said (or made up by the model: "the standup on monday" as 9:00) picks among them
+            of_it = [r for r in of_it if r.get("start_time") == match_start_time] or of_it
+            there = _by_when() if match_start_time and not kinds - _ANY_KIND else None
+            if there is None and (of_it or kinds - _ANY_KIND):
                 return of_it[0] if len({_norm(r["title"]) for r in of_it}) == 1 else None
         return _by_when()
 

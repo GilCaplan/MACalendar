@@ -116,6 +116,8 @@ def test_a_kind_of_event_is_not_any_event(db):
     assert _find_event(db, match_title="appointment", match_date="2026-04-14")["title"] == "Pack for the cabin"
     _add_event(db, "Team standup", "2026-04-14", "09:00")
     assert _find_event(db, match_title="standup", match_date="2026-04-14")["title"] == "Team standup"
+    assert _find_event(db, match_title="the standup", match_date="2026-04-14", match_start_time="09:30")["title"] == "Team standup"
+    assert _find_event(db, match_title="meeting", match_date="2026-04-14", match_start_time="20:30")["title"] == "Pack for the cabin"
 
 
 def test_empty_title_and_no_date_returns_none(db):

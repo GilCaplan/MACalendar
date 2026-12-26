@@ -1349,6 +1349,13 @@ _SERIES_BOUND = re.compile(r"\b(?:starting|beginning|until|till?|through)\b", re
 _SERIES_START = re.compile(r"\b(?:starting|beginning)\s+(.+?)(?=\s+(?:until|till?|through|at)\b|$)", re.I)
 
 
+_ON_DAY = r"(?:on\s+)?(?:(?:this|next)\s+)?(?:today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b"
+_BY_CLOCK = r"\d{1,2}(?::\d\d)?\s*(?:am|pm|a\.m\.|p\.m\.)"
+#: "by 5pm on tuesday", "on tuesday by 5pm": the recogniser gives a stretch with only an
+#: end, and the day in it was lost, so it was booked today (2026-12-26)
+_BY_A_CLOCK = re.compile(rf"\b(?:by|before)(?=\s+{_BY_CLOCK}\s+{_ON_DAY})|(?:(?<=day)|(?<=tomorrow)|(?<=tonight))\s+by(?=\s+{_BY_CLOCK})", re.I)
+
+
 def _extract_temporal(span_text: str, today: datetime.date,
                       _bound_pass: bool = False) -> dict:
     """Extract date/time information from a span of text.
@@ -1358,6 +1365,7 @@ def _extract_temporal(span_text: str, today: datetime.date,
       _source: "recognizer" | "regex_fallback"
     """
     span_text = _dot_clocks_to_colons(span_text)
+    span_text = _BY_A_CLOCK.sub(lambda m: re.sub(r"by|before", "at", m[0], flags=re.I).ljust(len(m[0])), span_text)
     result: dict = {
         "date": None,
         "start_time": None,
@@ -3459,7 +3467,27 @@ def _name_with_a_time_word(text: str) -> tuple[str, int, int] | None:
     return None
 
 
+_BESIDE_A_MEAL = re.compile(r"\b(?P<side>before|after)\s+(?P<what>(?:the\s+)?(?:breakfast|lunch|dinner|supper|work|school|class))\b", re.I)
+
+
 def _fill_slots(span, action_name: str, temporal: dict) -> dict:
+    slots = _slots_read(span, action_name, temporal)
+    # "send the form before 3pm": the word went with the hour, not with the name
+    if isinstance(t := slots.get("title"), str) and re.search(r"\sbefore$", t, re.I) and re.search(r"\bbefore\s+(?:\d|noon|midnight)", span.text, re.I):
+        slots["title"] = t[:-7].rstrip()
+    if m := _BESIDE_A_MEAL.search(span.text):
+        # "a walk after dinner" was called "walk after": the meal had been taken for a time
+        def whole(t):
+            return f"{t} {m['what']}" if isinstance(t, str) and t.lower().endswith(" " + m["side"].lower()) else t
+        for k in ("title", "match_title"):
+            if k in slots:
+                slots[k] = whole(slots[k])
+        if slots.get("titles"):
+            slots["titles"] = [whole(t) for t in slots["titles"]]
+    return slots
+
+
+def _slots_read(span, action_name: str, temporal: dict) -> dict:
     """Fill action-specific slots from the span and temporal extraction."""
     named = (_name_with_a_time_word(span.text)
              if action_name in ("delete_event", "update_event") else None)

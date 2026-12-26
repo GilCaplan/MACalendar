@@ -669,3 +669,64 @@ def test_a_day_that_owns_a_to_do(say, fresh_calendar):
 def test_last_monday_is_the_one_just_gone():
     from assistant.engine.ingest.repair import repair_command_frames
     assert "December 21" in repair_command_frames("what did i have last monday")          # a friday: it was read as the 14th
+
+
+@pytest.mark.parametrize("said, title, at", [
+    ("add dinner with the neighbours on tuesday around 7", "dinner with the neighbours", "19:00"),       # "… around 7"
+    ("can you put something in for tuesday evening, dinner with the neighbours, around 7", "dinner with the neighbours", "19:00"),
+    ("gym at around 6 on tuesday", "gym", "18:00"),
+    ("add a walk after dinner on tuesday", "walk after dinner", None)])                                  # "walk after"
+def test_the_hour_is_not_in_the_name(say, fresh_calendar, said, title, at):
+    say(said)
+    (e,) = [e for e in fresh_calendar.events_nearest("2026-12-25") if e["title"] == title]
+    assert e["date"] == "2026-12-29" and at in (None, e["start_time"])
+
+
+def test_a_number_of_things_is_no_hour(say, fresh_calendar):
+    say("pick up about 12 eggs")
+    assert [t["title"] for t in fresh_calendar.get_todos()] == ["pick up about 12 eggs"]
+
+
+def test_cannot_make_it_so_move_it(say, fresh_calendar):
+    say("i won't make it to piano on tuesday, can you move it to wednesday")                             # booked "i won't make it to piano"
+    assert _at(fresh_calendar, "piano") == [("2026-12-30", "18:00", "19:00")]
+
+
+@pytest.mark.parametrize("said, title, when", [
+    ("call the bank by 5pm on tuesday", "call the bank", ("2026-12-29", "17:00", "18:00")),              # booked today
+    ("send the form before 3pm on monday", "send the form", ("2026-12-28", "15:00", "16:00")),
+    ("block 2 hours on tuesday evening for reading", "reading", ("2026-12-29", "19:00", "21:00")),       # 9am: "for 120" was a clock
+    ("add 2 hours of reading on tuesday evening", "reading", ("2026-12-29", "19:00", "21:00")),
+    ("set a reminder for the oven in 20 minutes", "oven", (None, None, None))])
+def test_the_day_and_the_length_are_kept(say, fresh_calendar, said, title, when):
+    say(said)
+    (got,) = _at(fresh_calendar, title)
+    assert when[0] is None or got == when
+
+
+def test_a_deadline_at_midnight_is_that_day(say, fresh_calendar):
+    say("submit the lab report by thursday at midnight")                                                  # an event at 00:00 today
+    assert [(t["title"], t["due_date"]) for t in fresh_calendar.get_todos()] == [("submit the lab report", "2026-12-31")]
+
+
+def test_change_into_is_another_name(say, fresh_calendar):
+    say("change the piano to violin practice")
+    assert _at(fresh_calendar, "violin practice") == [("2026-12-29", "18:00", "19:00")] and not _at(fresh_calendar, "piano")
+    say("add buy groceries to my list")
+    say("change buy groceries to buy groceries and flowers")
+    assert [t["title"] for t in fresh_calendar.get_todos()] == ["buy groceries and flowers"]
+
+
+@pytest.mark.parametrize("said, read", [
+    ("set a reminder to call mom at 5", "remind me to call mom at 5"),
+    ("can you add a reminder for the dentist tomorrow", "remind me about the dentist tomorrow"),
+    ("set a reminder for 5pm tomorrow", None), ("set a reminder today at 1pm to send the slides", None),          # the hour comes first: as it was
+    ("set a reminder for Wednesdays at 2 p.m.", None), ("set a reminder for April 7th at 4", None)])
+def test_one_way_to_ask_for_a_reminder(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == (read or said)
+
+
+def test_a_reminder_is_not_called_a_reminder(say, fresh_calendar):
+    say("add a reminder to pay the electricity bill")
+    assert [t["title"] for t in fresh_calendar.get_todos()] == ["pay the electricity bill"]

@@ -453,7 +453,7 @@ _EXPLICIT_CLOCK = re.compile(
     r"\d{1,2}\s*:\s*\d{2}"                       # 14:00, 6:45
     r"|\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.)"          # 7am, 5 pm
     r"|\d{3,4}\s*(?:am|pm|a\.m\.|p\.m\.)"          # 910am, 230pm (compact)
-    r"|\b(?:at|for|from|until|till|by|around|about)\s+\d{3,4}\b(?![:.]\d)"  # at 830
+    r"|\b(?:at|for|from|until|till|by|around|about)\s+\d{3,4}\b(?![:.]\d|\s*min)"  # at 830, not "for 120 minutes"
     r"|\bat\s+\d{1,2}\b"                          # at 7
     r"|\b\d{1,2}\s*o'?clock\b"                    # 8 o'clock
     r"|\b(?:noon|midday|midnight)\b"
