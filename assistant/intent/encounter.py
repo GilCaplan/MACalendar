@@ -61,6 +61,8 @@ _ACTS_ON_IT = re.compile(
 _WRITTEN = re.compile(r"\b(?:email|e-mail|text|message|msg|write\s+to|send|ping|dm)\b", re.I)
 
 _TODO_DESTINATION = re.compile(
+    # "add a to-do to call the plumber" says what it is (2026-12-26)
+    r"^\s*(?:please\s+)?(?:add|create|make|set)\s+(?:a|an)\s+(?:new\s+)?(?:task|to[- ]?do)\s+(?:to|for|called)\b|"
     r"\b(?:to|on|onto|in|into|from|off)\s+(?:my|the|our)\s+"
     r"(?:to[- ]?do\s+|task\s+|shopping\s+|grocery\s+)?(?:list|lists|tasks|to[- ]?dos?)\b"
     # Real speech drops the determiner and names the list by what it holds

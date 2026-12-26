@@ -139,6 +139,11 @@ _FRAME_REPAIRS = [
     (re.compile(rf"^\s*(?:i'?m|i\s+am|we'?re|we\s+are)\s+meeting\s+(?:with\s+)?(?!to\b|at\b)(?=\S.*\b{_A_DAY}\b)", re.I), "add meeting with "),
     (re.compile(r"^\s*how\s+busy\s+(?:am\s+i|are\s+we|is|does)\s+(?=(?:on\s+)?(?:the\s+)?(?:this|next|to|mon|tue|wed|thu|fri|sat|sun)[a-z]*)", re.I), "what do i have "),
     (re.compile(r"^\s*how\s+long\s+(?:is\s+it\s+)?(?:un)?till?\s+(?=\S)", re.I), "how many days until "),
+    # Asking not to forget is asking to be reminded: the asking stayed in the
+    # name, "don't let me forget to pay the rent" (2026-12-26).
+    (re.compile(r"^\s*(?:please\s+)?(?:(?:don['\u2019]?t|do\s+not)\s+(?:let\s+me\s+)?forget|(?:i|we)\s+(?:must\s*n['\u2019]?t|must\s+not|can['\u2019]?t|cannot|shouldn['\u2019]?t|better\s+not)\s+forget)\s+to\s+(?=\S)", re.I), "remind me to "),
+    (re.compile(r"^\s*(?:please\s+)?make\s+sure\s+(?:that\s+)?(?:i|we)\s+(?!am\b|have\b|don|do\s+not\b|never\b|can\b|was\b|will\b|get\s+to\b)(?=[a-z]+\s+\S)", re.I), "remind me to "),
+    (re.compile(r"^\s*(?:please\s+)?(?:don['\u2019]?t|do\s+not)\s+(?:let\s+me\s+)?forget\s+(?:about\s+)?(?=\S)", re.I), "remind me about "),
     # Two ways of saying "through". The "and" was read as a second ask, and
     # "yoga every sunday up to and including february 1" booked a series called
     # "including" that STARTED on february 1 (2026-12-24).
