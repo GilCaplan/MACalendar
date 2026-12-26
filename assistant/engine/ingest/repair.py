@@ -88,6 +88,7 @@ _STOP_RE = build_stop_re()
 #: That second exclusion is why the look-ahead exists: without it the repair
 #: eats a real sentence, which is the failure this file is most careful about.
 _A_DAY = r"(?:(?:next|this)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)"
+_DIGIT_HOUR = r"(?:\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?|noon|midnight)"
 #: how a question or a command opens: these are not somebody telling us news
 _ASKS = (r"(?:is|was|has|are|if|why|when|what|who|which|did|does|do|can|could|will|i|we|it|he|she|they|you|"
          r"add|remind|note|tell|say|write|book|schedule|create|make|set|put|change|update|mark|show|check|move|cancel|delete)\b")
@@ -228,7 +229,7 @@ _FRAME_REPAIRS = [
      lambda m: f"remind me {'to' if m['to'] else 'about'} {m['what']}"),
     # how long, said before the day: "block 2 hours on tuesday morning for the essay" took the whole morning
     (re.compile(rf"^(\s*(?:please\s+)?block(?:\s+(?:off|out))?\s+)({_AMOUNT})\s+((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)\s+(for\s+\S.*?)[\s.!]*$", re.I), r"\1\2 \4 \3"),
-    (re.compile(rf"^\s*(?:please\s+)?(?:(?:add|book|schedule|put\s+in|plan)\s+)?({_AMOUNT})\s+of\s+(?!the\b)([a-z][\w' -]*?)\s+((?:on\s+)?{_A_DAY}\b[^,;]*)$", re.I), r"add \2 for \1 \3"),
+    (re.compile(rf"^\s*(?:please\s+)?(?:(?:add|book|schedule|put(?:\s+in)?|plan|block(?:\s+(?:off|out))?)\s+)?({_AMOUNT})\s+of\s+(?!the\b)([a-z][\w' -]*?)\s+(?:(?:on|in|into|to)\s+my\s+(?:calendar|schedule)\s+)?((?:on\s+)?{_A_DAY}\b[^,;]*)$", re.I), r"add \2 for \1 \3"),
     # "free up tuesday morning" booked "free up"
     (re.compile(rf"^\s*(?:please\s+)?(?:free\s+up|clear)\s+(?:my\s+)?((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)[\s.!]*$", re.I), r"clear my calendar \1"),
     # "dinner on tuesday around 7" was at 7, and called "dinner around 7" (2026-12-26)
@@ -248,8 +249,12 @@ _FRAME_REPAIRS = [
      lambda m: "what do I have " + (m[1] if re.match(r"on\b|today|tonight|tomorrow", m[1], re.I) else f"on {m[1]}")),
     (re.compile(r"^\s*(?:on\s+)?which\s+(?:day|date)\s+is\s+(?=(?:the|my|our)\s+\S)", re.I), "when is "),
     (re.compile(r"^\s*is\s+((?:the\s+|my\s+|our\s+)?(?!(?:it|that|this|there)\b)\S+(?:\s+\S+){0,3}?)\s+still\s+(?:on|happening|going\s+ahead)[\s?.!]*$", re.I), r"when is \1"),
+    # "what's left to do today" told the events only, and there were to-dos due (2026-12-26)
+    (re.compile(r"^\s*what(?:'s|\s+is|\s+do\s+i\s+have)?\s+(?:still\s+)?(?:left\s+(?:for\s+me\s+)?to\s+do|(?:needs?|has|have)\s+(?:to\s+be\s+done|doing))\s+(today|tomorrow|this\s+week)[\s?.!]*$", re.I), r"what do I have to do \1"),
+    # one day after two timed things is the day of both: the first was put on another (2026-12-26)
+    (re.compile(rf"^\s*((?:(?:add|book|schedule|put)\s+)?(?!{_ASKS})(?:(?!\b(?:and|{_A_DAY}|every|by|to|until|till|from)\b)[^,;:.?!])+?\s+at\s+{_DIGIT_HOUR})\s+and\s+((?:(?!\b(?:and|{_A_DAY}|every|by|to|until|till|from)\b)[^,;:.?!])+?\s+at\s+{_DIGIT_HOUR})\s+((?:on\s+)?{_A_DAY})[\s.!]*$", re.I), r"\1 \3 and \2 \3"),
     # "change the dinner place to Cafe Birch" looked for an event called "dinner place" (2026-12-26)
-    (re.compile(r"^\s*(?:please\s+)?(?:change|set|update)\s+(?:the|my)\s+(?!(?:location|place|address|venue)\b)([\w' ]+?)(?:'s)?\s+(?:place|location|address|venue)\s+to\s+(?=\S)", re.I), r"change the location of \1 to "),
+    (re.compile(r"^\s*(?:please\s+)?(?:change|set|update)\s+(?:(?:the|my)\s+)?(?!(?:the|my|its|location|place|address|venue)\b)([\w' ]+?)(?:'s)?\s+(?:place|location|address|venue)\s+to\s+(?=\S)", re.I), r"change the location of \1 to "),
     (re.compile(rf"^\s*((?:am\s+i|are\s+we)\s+(?:free|available))\s+for\s+(lunch|dinner)\s+(?=(?:on\s+)?{_A_DAY}[\s?.!]*$)", re.I), lambda m: f"{m[1]} at {'1pm' if m[2].lower() == 'lunch' else '7pm'} "),
     (re.compile(r"^\s*start\s+((?:the|my|our)\s+\S+(?:\s+\S+){0,3}?)\s+at\s+(\d[\d:]*(?:\s?[ap]m)?)\s+instead[\s.!]*$", re.I), r"move \1 to \2"),
     (re.compile(r"^\s*(?:please\s+)?(?:make\s+(?:me\s+)?(?:a\s+)?|start\s+a\s+)?(?:new\s+)?list\s+(?=(?:called|named)\s+\S)", re.I), "create a new list "),

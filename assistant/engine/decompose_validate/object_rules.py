@@ -717,6 +717,8 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
+    (r"remind\s+me\s+(?:about|of)\s+(?:the|my|our)\s+(?!.*(?:\bat\s+\d|day\b|tomorrow|tonight))\S+(?:\s+\S+){0,3}?\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s*[.!]?\s*$",
+     "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"(?:set|change|make|move|put)\s+(?:the|my)\s+\S.*?\s+(?:reminder|alert)\s+(?:to|for|at)\s+(?:an?|one|two|three|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\b", "I can't set an event's reminder by voice. Open the event to set it"),
     (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
     (r"set\s+(?:me\s+)?(?:an?|the|my)\s+alarm\s+(?:for|at)\s+(?:\d|noon|midnight|half|quarter)", "I can't set an alarm. Say \"remind me at\", the hour and what for"),
@@ -737,9 +739,27 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (r"(?:(?:no|actually|sorry|that['\u2019]?s\s+wrong)[\s,]+)*(?:(?:make|change|set|turn|swap|switch)\s+it|make\s+that)\b(?!\s+(?:up\b|to\s+(?!\d)[a-z]))", "I couldn't tell what to change. Say its name and what it should be")))
 
 
+#: "add Dan to the kickoff", "add a note to piano: bring the book"
+_ADDS_TO = re.compile(_PLEASE + r"(?:add|put|write|attach)\s+(?P<what>[^,;:.!?]+?)\s+(?:to|on)\s+(?:(?:the|my|our)\s+)?(?P<to>[^,;:.!?\d]+?)\s*(?::.*|[.!]?\s*)$", re.I | re.S)
+
+
+def _adds_to_an_event(text: str) -> str | None:
+    """Someone, or a note, added to an event that is there: it was booked as "Dan to the kickoff" (2026-12-26)."""
+    m = _ADDS_TO.match(text)
+    if not m or re.search(r"\b(?:lists?|to-?\s?dos?|tasks?|calendar|schedule|cart|basket|today|tomorrow|tonight|\w+day)\b", m["to"], re.I):
+        return None
+    from assistant import clock
+    from assistant.common.naming import says
+    from assistant.db import get_db
+    if not any(says(m["to"].lower(), t.lower()) for t in get_db().upcoming_event_titles(clock.today().isoformat())):
+        return None
+    return "I can't write a note by voice. Open it to add one" if re.search(r"\bnotes?\b", m["what"], re.I) else "I can't add to an event by voice. Open it to do that"
+
+
 def _rule_more_than_one_change(state, item, action: str, only: bool) -> bool:
     text = (state.text if only else item.text) or ""
     why = next((w for p, w in (_CANNOT_ADD if action.startswith("create_") else _CANNOT) if p.search(text)), None)
+    why = why or (_adds_to_an_event(text) if action.startswith("create_") else None)
     if why is None:
         return False
     state.add_fix("validate", "more_than_one_change", action, "", note=why)

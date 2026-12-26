@@ -171,6 +171,26 @@ def test_all_the_names_with_one_day_are_taken(say, fresh_calendar):
     assert not fresh_calendar.search_events("eye test") and not fresh_calendar.search_events("yoga") and fresh_calendar.search_events("physio")
 
 
+@pytest.mark.parametrize("said", ["add Dan to the yoga", "add Priya and Dan to yoga", "add a note to yoga: bring the mat", "set a reminder for the yoga 3 hours before"])
+def test_what_cannot_be_added_to_an_event_makes_nothing(say, fresh_calendar, said):
+    """Each was booked: "Dan to the kickoff", at 9 the next day (2026-12-26)."""
+    say("add yoga on monday at 6")
+    say(said)
+    assert not fresh_calendar.search_events("dan") and len(fresh_calendar.search_events("yoga")) == 1 and not fresh_calendar.get_todos()
+
+
+@pytest.mark.parametrize("said, want", [
+    ("lunch with Noa at 1 and dinner with Dan at 8 on sunday", "lunch with Noa at 1 on sunday and dinner with Dan at 8 on sunday"),
+    ("add gym at 7am and yoga at 6:30 pm tomorrow", "add gym at 7am tomorrow and yoga at 6:30 pm tomorrow"),
+    ("move yoga to 5 and piano at 6 on monday", None), ("am I free at 3 and at 5 tomorrow", None), ("lunch at 1 today and gym at 5 on monday", None),
+    ("put 30 minutes of reading on my calendar tomorrow at 9pm", "add reading for 30 minutes tomorrow at 9pm"),
+    ("change physio's location to Main Street", "change the location of physio to Main Street"),
+    ("change the location to Main Street", None), ("what's left to do today", "what do I have to do today")])
+def test_said_the_way_it_is_read(said, want):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == (want or said)
+
+
 def test_names_keep_the_capitals_they_were_said_with(say, fresh_calendar):
     say("Book dinner with Ada tomorrow at 8pm")
     assert [e["title"] for e in fresh_calendar.search_events("dinner")] == ["dinner with Ada"]
