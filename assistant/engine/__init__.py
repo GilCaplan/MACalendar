@@ -1403,6 +1403,7 @@ def _other_store(state: EngineState, item) -> tuple | None:
     """
     import re as _re
 
+    from assistant.common.naming import says
     from assistant.trace import RULE
     action, intent = item.action or "", item.intent
     target = (getattr(intent, "match_title", None) or "").strip()
@@ -1418,7 +1419,7 @@ def _other_store(state: EngineState, item) -> tuple | None:
 
     def strong(title: str) -> bool:
         t = norm(title)
-        return bool(t) and (needle in t or t in needle)
+        return bool(t) and (says(needle, t) or says(t, needle))
 
     try:
         from assistant.db import get_db

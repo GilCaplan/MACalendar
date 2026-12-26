@@ -8,7 +8,7 @@ from assistant import clock as _clock  # the moment the command was SAID
 from assistant.actions import register
 from assistant.actions.base import BaseAction, BaseIntent
 from assistant.actions.calendar.intent import CalendarIntent, DeleteEventIntent, QueryScheduleIntent, UpdateEventIntent
-from assistant.common.naming import mostly_named
+from assistant.common.naming import mostly_named, says
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 
@@ -702,7 +702,7 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
         # Substring boost: normalise dashes/underscores before comparing
         clean_needle = re.sub(r'[-_]', '', match_title.lower())
         clean_title  = re.sub(r'[-_]', '', row_dict["title"].lower())
-        if clean_title in clean_needle or clean_needle in clean_title:
+        if says(clean_title, clean_needle) or says(clean_needle, clean_title):
             overlap += 10
 
         # Start time match boost: it settles WHICH of the named ones, and never

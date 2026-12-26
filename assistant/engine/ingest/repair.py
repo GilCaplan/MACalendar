@@ -227,6 +227,15 @@ _FRAME_REPAIRS = [
     # News of somebody coming, or of something due, is asking to have it down.
     (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are)\s+(coming|visiting|arriving)\s+(?:over\s+|round\s+)?(?=.*\b{_A_DAY}\b)", re.I), r"add \1 \2 "),
     (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+due\s+((?:on\s+|by\s+)?(?:{_A_DAY}|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+[a-z]+)?|[a-z]{{3,9}}\s+\d{{1,2}}(?:st|nd|rd|th)?))\s*[.!]?\s*$", re.I), r"add \1 to my to-do list due \2"),
+    # "homework for algorithms due thursday" was an event called "homework for algorithms due" (2026-12-26)
+    (re.compile(rf"^\s*(?:add\s+)?(?!{_ASKS})(?!(?:is|are|remind|update|change|move|set|make|mark|delete|cancel|put|show|list|find|read|tell|give|get|new|create|when|anything)\b)((?:the\s+|my\s+|our\s+|an?\s+)?[a-z][\w'\u2019-]*(?:\s+(?!(?:is|are|was|date|not|to|on|at|and|past)\b)[\w'\u2019-]+){{0,4}})\s+due\s+((?:on\s+|by\s+)?{_A_DAY})\s*[.!]?\s*$", re.I), r"add \1 to my to-do list due \2"),
+    # "trash out every sunday" was read as an order to throw something away
+    (re.compile(r"^\s*(?:the\s+)?(trash|garbage|rubbish|recycling|bins)\s+out\b(?=\s*(?:$|every|each|on|tonight|today|tomorrow|this|next|at|by|before))", re.I), r"remind me to take the \1 out"),
+    # "to the week after" went back to an earlier week
+    (re.compile(r"^(\s*(?:please\s+)?(?:move|push|shift|reschedule|postpone)\s+\S.*?)\s+to\s+the\s+(?:week\s+after|following\s+week)[\s.!]*$", re.I), r"\1 a week later"),
+    (re.compile(r"\b(every|each)\s+(?=shabb(?:at|os|es)\s+dinner\b)", re.I), r"\1 friday "),
+    # the day itself: every shabbat is every saturday
+    (re.compile(r"\b(every|each)\s+(?:shabbat|shabbos|shabbes)\b(?!\s+(?:morning\s+)?(?:dinner|lunch|meal))", re.I), r"\1 saturday"),
     # Asking not to forget is asking to be reminded: the asking stayed in the
     # name, "don't let me forget to pay the rent" (2026-12-26).
     (re.compile(r"^\s*(?:please\s+)?(?:(?:don['\u2019]?t|do\s+not)\s+(?:let\s+me\s+)?forget|(?:i|we)\s+(?:must\s*n['\u2019]?t|must\s+not|can['\u2019]?t|cannot|shouldn['\u2019]?t|better\s+not)\s+forget)\s+to\s+(?=\S)", re.I), "remind me to "),
@@ -503,6 +512,33 @@ def _that_day(text: str) -> str:
     return text[:m.start()] + ("on " if day.endswith("day") and day != "today" else "") + named[0] + text[m.end():]
 
 
+_MONTH_NAME = r"(?:january|february|march|april|may|june|july|august|september|october|november|december)"
+_MONTHS_END = re.compile(rf"\b(by|before|at|on|due)\s+(?:the\s+)?end\s+of\s+({_MONTH_NAME})\b(?!\s+\d)", re.I)
+_DAYS_LONG = re.compile(rf"\b(?P<n>two|three|four|five|six|seven|[2-7])[\s-]days?(?:[\s-]long)?\s+(?P<what>(?!(?:a|per|in|of|before|after|from|ago|and|or)\b)[a-z]+(?:\s+[a-z]+){{0,3}}?)\s+(?:(?:starting|beginning)\s+(?:on\s+|from\s+)?|from\s+)"
+                        rf"(?P<day>{_MONTH_NAME}\s+\d{{1,2}}(?:st|nd|rd|th)?|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+{_MONTH_NAME})?|{_A_DAY})[\s.!]*$", re.I)
+
+
+def _whole_days(text: str) -> str:
+    """The days themselves: "before the end of january" was due on the 16th, and "a two
+    day conference starting january 18" was one hour (2026-12-26)."""
+    import datetime as dt
+
+    from assistant import clock
+    from assistant.engine.decompose_validate.resolve import resolve_date
+
+    def last(m) -> str:
+        day = resolve_date(f"end of {m[2]}", clock.today())
+        return f"{'on' if m[1].lower() == 'at' else m[1]} {m[2]} {int(day[8:10])}" if day else m[0]
+    text = _MONTHS_END.sub(last, text)
+    m = _DAYS_LONG.search(text)
+    if m and (first := resolve_date(m["day"], clock.today())):
+        n = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7}.get(m["n"].lower()) or int(m["n"])
+        a = dt.date.fromisoformat(first)
+        b = a + dt.timedelta(days=n - 1)
+        text = f"{text[:m.start()]}{m['what']} from {a:%B} {a.day} to {b:%B} {b.day}"
+    return text
+
+
 _NTH = r"(?:first|second|third|fourth|fifth|tenth|fifteenth|twentieth|\d{1,2}(?:st|nd|rd|th))"
 _NTH_OF_EACH = re.compile(rf"\b(?:on\s+)?(?:(?:every|each)\s+(?P<a>{_NTH})\s+(?:day\s+)?of\s+(?:the|each|every)\s+month|(?:every|each)\s+month\s+on\s+the\s+(?P<b>{_NTH})(?!\s+(?:sun|mon|tue|wed|thu|fri|sat|week|day)))\b", re.I)
 
@@ -527,7 +563,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))))))
+    return _told_done(_whose_day(_verb_again(_the_same_one(_back_then(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(_whole_days(repair_day_words(out))))))))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:
