@@ -61,3 +61,24 @@ def test_a_written_message_about_an_event_stays_a_todo(said):
 def test_a_call_about_an_event_is_still_an_encounter():
     (item,) = _FS.fastseg("remind me to call Drew about the conference tomorrow")
     assert item["tag"] == "event"
+
+
+def test_a_counted_list_of_hours_is_one_of_each():
+    from assistant.engine.segmentation.fastseg.fastseg import fastseg
+    said = [(x["action"], x["time"]) for x in fastseg("schedule three meetings on monday at 9, 11 and 2")]
+    assert said == [("schedule meeting", f"on monday at {h}") for h in (9, 11, 2)]
+    assert {x["action"] for x in fastseg("book two classes at 9 and 11 on monday")} == {"book class"}
+
+
+def test_the_fast_reader_leaves_a_list_of_hours_to_the_split(registry_with_real_actions):
+    from assistant.engine.fastrule.fastrule import FastRule
+    for words in ("meetings at 9 and 11 on monday", "schedule meetings on monday at 9, 11 and 2"):
+        assert not FastRule(0.75).run(words, "today").committed      # booked the first, dropped the rest
+    assert FastRule(0.75).run("book gym at 6pm tomorrow", "today").committed
+
+
+def test_taking_them_somewhere_at_its_own_hour_is_a_second_thing():
+    from assistant.engine.segmentation.fastseg.fastseg import fastseg
+    assert [x["action"] for x in fastseg("pick up the kids at 4 on sunday and drop them at grandma's at 5")] == ["pick up the kids", "drop them at grandma's"]
+    assert len(fastseg("i finished the report, so take it off my list")) == 1
+    assert [x["action"] for x in fastseg("meetings at 9 and 11 on monday")] == ["meeting", "meeting"]       # the bare plural asked what is on

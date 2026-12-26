@@ -84,3 +84,28 @@ def test_done_is_peeled_only_when_it_is_not_the_completion(said, kept):
 ])
 def test_a_plain_way_of_saying_it(said, read):
     assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("book the dentist sunday at 9 and tell me what else I have that day", "book the dentist sunday at 9 and tell me what else I have on sunday"),
+    ("add gym tomorrow and show me that day", "add gym tomorrow and show me tomorrow"),
+    ("yoga on monday, gym on tuesday, what else is that day", "yoga on monday, gym on tuesday, what else is that day"),    # which one?
+    ("what do i have that day", "what do i have that day")])
+def test_that_day_is_the_day_said_before_it(said, read):
+    assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("lunch on sunday, 1pm, with Dana, at Cafe Noir", "lunch on sunday at 1pm with Dana at Cafe Noir"),            # two events, one "with Dana"
+    ("a meeting at 10 on monday, another one at 12", "a meeting at 10 on monday, a meeting at 12"),                 # an event called "another one"
+    ("gym on sunday 6 to 7 then shower", "gym on sunday from 6 to 7 then shower"),
+    ("the plumber is coming on monday between 9 and 11", "add the plumber coming on monday between 9 and 11"),      # nothing was made
+    ("rent is due on the 1st", "add rent to my to-do list due on the 1st"),                                         # an event at midnight
+    ("yoga on monday, at 5 gym", "yoga on monday, at 5 gym"),
+    ("pick up the kids at 4 and drop them at grandma's at 5", "pick up the kids at 4 and take them to grandma's at 5"),
+    ("christmas is coming", "christmas is coming"),
+    ("who is coming on friday", "who is coming on friday"),
+    ("is rent due on the 1st", "is rent due on the 1st"),
+    ("do the laundry is due next tuesday now, update it", "do the laundry is due next tuesday now, update it")])
+def test_news_and_commas(said, read):
+    assert repair_command_frames(said) == read

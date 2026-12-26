@@ -1037,6 +1037,9 @@ _WHOLE_RENAME = re.compile(r"^(?:please\s+)?re-?name\s+(?:the\s+|my\s+)?(?P<old>
 _UNTICK = re.compile(r"^(?:please\s+)?(?:(?:uncheck|untick|unmark)\s+(?P<a>.+?)|mark\s+(?P<b>.+?)\s+as\s+(?:not\s+(?:done|finished|completed?)|undone|unfinished|incomplete))[\s.!]*$", re.I)
 
 _LEVEL = r"(?P<level>high|medium|low|top|urgent)"
+#: "meetings at 9 and 11 on monday" is two: one was booked and the other dropped, as if done (2026-12-26)
+_CLOCK_SAID = r"\d{1,2}(?::\d\d)?\s*(?:am|pm|a\.m\.|p\.m\.)?"
+_MORE_HOURS = re.compile(rf"\bat\s+{_CLOCK_SAID}(?:\s*,\s*{_CLOCK_SAID})*\s*,?\s*\band\s+{_CLOCK_SAID}(?=\s*(?:$|[,.;?!]|(?:and|on|in|with|for|then|today|tomorrow|tonight|this|next|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b))", re.I)
 #: "make buy groceries high priority" added a to-do called that (2026-12-26)
 _PRIORITY_OF = tuple(re.compile(r"^\s*(?:please\s+)?" + p + r"[\s.!]*$", re.I) for p in (
     rf"(?:make|set|mark)\s+(?P<what>(?!(?:it|that|this|an?|the\s+priority)\b).+?)\s+(?:as\s+|to\s+)?(?:an?\s+)?{_LEVEL}[\s-]+priority",
@@ -4495,6 +4498,7 @@ class RuleBasedParser:
             temporal["_n_times"] = len(re.findall(
                 r"(?<![\d:])(?:\d{1,2}:\d{2}\s*(?:am|pm|a\.m\.|p\.m\.)?|\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.)|noon|midnight|\d{1,2}\s*o'clock|at\s+\d{1,2}(?![\d:]))\b",
                 _tt, re.I))
+            temporal["_n_times"] += _MORE_HOURS.search(_tt) is not None
             if temporal.get("_date_from_range"):
                 range_dates.append(temporal["_date_from_range"])
             slots = _fill_slots(span, action_name, temporal)
