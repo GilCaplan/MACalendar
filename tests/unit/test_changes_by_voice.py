@@ -521,7 +521,7 @@ def test_a_to_do_is_asked_for_by_its_day(tasks):
 @pytest.mark.parametrize("words, title, at", [
     ("gym at ten to six on sunday", "gym", ("2026-12-27", "17:50", "18:50")),                       # was 17:50 to 21:50
     ("sales call at five past nine on sunday", "sales call", ("2026-12-27", "09:05", "10:05")),     # a to-do, "sales call past nine"
-    ("review with Riley at half nine on sunday", "review with riley", ("2026-12-27", "09:30", "10:30")),
+    ("review with Riley at half nine on sunday", "review with Riley", ("2026-12-27", "09:30", "10:30")),
     ("gym on sunday at twenty five past seven", "gym", ("2026-12-27", "19:25", "20:25")),
     ("meeting from five to six on sunday", "meeting", ("2026-12-27", "17:00", "18:00")),            # the hours between
     ("walk half a mile on sunday at 5", "walk half a mile", ("2026-12-27", "17:00", "18:00"))])

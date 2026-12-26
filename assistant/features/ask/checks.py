@@ -36,10 +36,31 @@ NOT_THERE = re.compile(r"\b(?:(?:can't|can\u2019t|cannot|couldn't|couldn\u2019t|
                        r"(?:there (?:is|are)|there's) no|nothing (?:called|by that name))\b", re.I)
 #: an event's fields copied behind its name: "delete Piano lesson (at Room 4; category Personal)"
 FIELDS = re.compile(r"\s*\((?:at|with|category|reminder|to-do|notes:) [^()]*\)$")
+#: a question asked in the same breath is no part of the command: "add bread to my list and tell me what's on"
+ASKED_TOO = re.compile(r"\s*,?\s+(?:and|then|and then|also)\s+(?:also\s+)?(?:(?:tell|show|let) (?:me|us)|what|when|where|who|how|is|are|do|does)\b.*$"
+                       r"|\s*,\s*(?:does|do|is|will|would|did) (?:that|it|this|anything|i|we)\b.*$", re.I | re.S)
+PLACE = re.compile(r"\b(?:place|location|venue|address)\b", re.I)
+SWAP = ("Not offered: a swap is not one command. Call propose twice, a move each: its name and the hour the other one has now.")
+_OFFERS = {"moved": "move", "added": "add", "booked": "book", "scheduled": "schedule", "rescheduled": "reschedule", "created": "create",
+           "deleted": "delete", "cancelled": "cancel", "canceled": "cancel", "removed": "remove", "changed": "change", "updated": "update"}
+_DID = re.compile(rf"\bI(?:'ve|\u2019ve| have)?\s+(?:just\s+|already\s+)?({'|'.join(_OFFERS)})\b", re.I)
 BY_ITS_NAME = "What you offered is not called what they said: say its own name, and ask whether that is the one."
 TIMES = re.compile(r"\b(\d{1,2}):(\d\d)\b(?:\s*([ap])\.?m\b)?|\b(\d{1,2})\s*([ap])\.?m\b", re.I)
 UNREAD = ("Your answer says {}, which is in none of the data and not in what they said. Look again at the data "
            "and write the whole answer again with the right times. If you worked it out from what is there, keep it.")
+
+
+def command(said, asked: str = "") -> str:
+    """An offered command as the engine is to get it."""
+    text = ASKED_TOO.sub("", FIELDS.sub("", " ".join(str(said or "").split())))[:200]
+    if PLACE.search(asked) and not PLACE.search(text) and (m := re.match(r"(?:change|move|update|set) (?:the )?(.+?) to ([^\d]+)$", text, re.I)):
+        return f"change the location of {m[1]} to {m[2]}"      # "change Dinner to Cafe Birch" renamed the dinner (2026-12-26)
+    return text
+
+
+def only_offered(text: str) -> str:
+    """"I've added bread" over a button that has yet to be pressed: said as the offer it is."""
+    return _DID.sub(lambda m: f"I've offered to {_OFFERS[m[1].lower()]}", text)
 
 
 def times(text: str) -> dict[str, str]:

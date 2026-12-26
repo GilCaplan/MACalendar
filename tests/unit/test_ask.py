@@ -826,14 +826,56 @@ def test_no_button_to_move_what_it_could_not_find(st, db):
     assert _ask(st, db, "add lunch with Dana on Tuesday", call)[1]["proposals"] == ["add lunch with Dana on Tuesday"]
 
 
+def test_an_offer_is_one_command_and_said_as_an_offer(st, db):
+    call, _ = _model(_tool("propose", command="add bread to my list and tell me what's on tomorrow"), {"content": "I've added bread to your list."})
+    _, a = _ask(st, db, "add bread to my list and tell me what's on tomorrow", call)
+    assert a["proposals"] == ["add bread to my list"] and a["text"] == "I've offered to add bread to your list."
+    call, _ = _model({"content": "Nothing tomorrow."})
+    assert _ask(st, db, "add bread to my list and tell me what's on tomorrow", call)[1]["proposals"][0].startswith("add bread to my list")
+    call, sent = _model(_tool("propose", command="swap yoga and lunch"), {"content": "One at a time."})
+    assert _ask(st, db, "swap yoga and lunch", call)[1]["proposals"] == [] and "propose twice" in sent[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("said, asked, want", [
+    ("Change Dinner with Tomas to Cafe Birch", "Change the dinner place to Cafe Birch.", "change the location of Dinner with Tomas to Cafe Birch"),
+    ("Change Dinner to Supper", "Call the dinner Supper", "Change Dinner to Supper"),
+    ("move yoga to Thursday, does that clash with anything", "", "move yoga to Thursday"),
+    ("add milk and what is left", "", "add milk"), ("cancel yoga and move piano to 5", "", "cancel yoga and move piano to 5")])
+def test_an_offered_command_is_put_as_the_engine_reads_it(said, asked, want):
+    assert checks.command(said, asked) == want
+
+
+@pytest.fixture
+def booked(db):
+    """Events of this test's own, gone after it: the calendar is the whole file's."""
+    made = []
+    yield lambda *rows: made.extend(db.create_event_from_dict({"title": t, "date": d, "start_time": a, "end_time": b}) for t, d, a, b in rows)
+    for one in made:
+        db.delete_event(one)
+
+
+def test_moved_to_a_day_with_no_hour_said_it_keeps_its_own(db, booked):
+    monday = dt.date(2033, 5, 2)
+    booked(("Kendo", "2033-05-03", "18:30", "19:30"), ("Parents", "2033-05-05", "18:00", "19:00"))
+    assert "Kendo moved to 18:30-19:30" in (got := tools.at_the_time(db, "Move kendo to Thursday, does that clash?", monday)[0]) and "Parents" in got
+
+
+def test_the_next_free_evening_is_worked_out(db, booked):
+    monday = dt.date(2033, 5, 2)
+    booked(("Choir", "2033-05-02", "19:00", "20:00"), ("Kendo", "2033-05-03", "18:30", "19:30"))
+    said = "\n".join(tools.asked_also(db, ALL, "when is my next free evening?", monday, []))
+    assert "evenings with nothing on (18:00 to 23:00): Wednesday 2033-05-04" in said
+    assert not any("nothing on (" in x for x in tools.asked_also(db, ALL, "am I free this evening?", monday, []))
+
+
 def test_two_weeks_named_are_read_apart(db):
-    sat = dt.date(2026, 12, 26)
-    d = lambda n: dt.date(2026, 12, 20) + dt.timedelta(days=n)                 # noqa: E731
+    sat = dt.date(2033, 5, 7)
+    d = lambda n: dt.date(2033, 5, 1) + dt.timedelta(days=n)                 # noqa: E731
     q = "What do I have this week, and what did I have last week?"
     assert question.spans_in(q, sat) == [("this week", d(0), d(6)), ("last week", d(-7), d(-1))]
     assert question.days_in(q, sat) == (d(-7), d(6))
     said = tools.asked_days(db, ALL, "is next week busier than this week?", sat, [])
-    assert "NEXT WEEK, 0 events in all. The question is about Sunday 2026-12-27" in said and "THIS WEEK, 0 events in all. The question is about Sunday 2026-12-20" in said
+    assert "NEXT WEEK, 0 events in all. The question is about Sunday 2033-05-08" in said and "THIS WEEK, 0 events in all. The question is about Sunday 2033-05-01" in said
     assert question.spans_in("what about this week?", sat) == []
 
 

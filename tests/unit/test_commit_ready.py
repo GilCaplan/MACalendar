@@ -28,4 +28,4 @@ def test_rule_built_objects_are_saved_before_the_model_and_only_once(registry_wi
     from assistant.db import get_db
     db = sqlite3.connect(str(get_db().path))      # the file the engine writes, not an assumed path
     titles = [r[0] for r in db.execute("select title from events")]
-    assert titles.count("walk val") == 1, titles              # never written twice
+    assert titles.count("walk Val") == 1, titles              # never written twice

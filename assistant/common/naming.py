@@ -41,3 +41,33 @@ def for_another(said: str, title: str) -> bool:
         return True                 # "cancel the second yoga" took off the first
     mine, its = _WHOM.findall(said.lower()), _WHOM.findall(title.lower())
     return bool(mine and its) and not any(mostly_named({w}, title) for w in mine)
+
+
+#: what an intent holds that is shown as it was written
+_SHOWN = ("title", "titles", "new_title", "subtask_title", "location", "new_location", "attendees")
+
+
+def _capitals(value: str, said: str) -> str:
+    if value != value.lower():                              # it came with its own
+        return value
+    words = re.findall(r"\w+", value)
+    at = re.search(r"\W+".join(map(re.escape, words)), said, re.I) if words else None
+    given = {}
+    for m in re.finditer(r"\w+", at[0] if at else said):
+        first = not re.search(r"\w[^.!?]*$", said[:m.start() + (at.start() if at else 0)])
+        if m[0] != m[0].lower() and not first:              # a sentence's first word has one whatever it is
+            given.setdefault(m[0].lower(), m[0])
+    return re.sub(r"\w+", lambda m: given.get(m[0], m[0]), value)
+
+
+def keep_capitals(intent, said: str) -> None:
+    """Names as the speaker's words had them: "Dinner with Ada at Cafe Birch" was written
+    down as "dinner with ada", since the rules read in small letters."""
+    if said.isupper():
+        return
+    for field in _SHOWN:
+        value = getattr(intent, field, None)
+        if value and isinstance(value, str):
+            setattr(intent, field, _capitals(value, said))
+        elif value and isinstance(value, list):
+            setattr(intent, field, [_capitals(v, said) if isinstance(v, str) else v for v in value])

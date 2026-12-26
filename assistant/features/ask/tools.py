@@ -917,10 +917,12 @@ def at_the_time(db, question: str, today) -> list[str]:
     hits = lambda r: sum(len(w) > 2 and w not in _PLAIN and bool(re.search(rf"\b{re.escape(w)}", q))                   # noqa: E731
                          for w in re.findall(r"\w+", r["title"].lower()))
     moving = [r for r in _event_rows(db, today, today + _dt.timedelta(days=60), "") if not all_day(r) and r["start"] and r["end"] and hits(r)] \
-        if at and _MOVE.search(question) else []
+        if _MOVE.search(question) else []
     moving.sort(key=lambda r: (-hits(r), r["date"]))
     if moving and not span and (beside := re.search(r"\bthe day (before|after)\b", q)):      # the day before IT is
         span = (_dt.date.fromisoformat(moving[0]["date"]) + _dt.timedelta(days=-1 if beside[1] == "before" else 1),) * 2
+    if not at and moving and span and span[0] == span[1]:
+        at = moving[0]["start"]                            # moved to a day, it keeps its hour
     if not span or span[0] != span[1] or not at:
         return []
     day = span[0]
@@ -1031,11 +1033,27 @@ def _also_said(db, a: Also, span, today, whole: bool = False) -> list[str]:
     return said
 
 
+def _free_parts(db, tabs: dict, question: str, today) -> list[str]:
+    """"When is my next free evening?": the ones with nothing on, worked out here. A small
+    model went past two of them to the first day that was wholly free (2026-12-26)."""
+    m = re.search(r"\b(?:free|empty|open)\s+(morning|afternoon|evening|day)s?\b", question, re.I)
+    if not m or not tabs.get("calendar", True) or days_in(question, today):
+        return []
+    part = m[1].lower()
+    lo, hi = PARTS.get(part, ("00:00", "24:00"))
+    end = today + _dt.timedelta(days=20)
+    taken = {r["date"] for r in _event_rows(db, today, end, "") + _nights(db, today, end)
+             if not all_day(r) and r["start"] < hi and (r["end"] > lo or r["end"] < r["start"])}
+    free = [d for n in range(21) if str(d := today + _dt.timedelta(days=n)) not in taken]
+    return [f"Worked out for the question: the next {part}s with nothing on" + (f" ({lo} to {hi})" if part in PARTS else "") + ": "
+            + (", ".join(f"{d:%A} {d}" for d in free[:6]) or f"none until {end}") + "."]
+
+
 def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
     """What a question is about, said again beside it: with the rows further up
     only, a small model said it had no candle lighting times and "you trained
     twice" of five. A tab that is off is said to be off: it made up the hours."""
-    out: list[str] = []
+    out: list[str] = _free_parts(db, tabs, question, today)
     for a in ALSO:
         if not _asks_about(db, a, question):
             continue

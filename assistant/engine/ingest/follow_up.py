@@ -99,7 +99,7 @@ def _once_more(row_id: int, title: str, day: str, at: str | None) -> str | None:
     return f"add {title} on {day} {when}"
 
 
-_TWO = re.compile(r"^(?P<lead>\s*(?:please\s+)?(?:delete|cancel|remove|mark|move|push|reschedule|postpone|tick\s+off|check\s+off)\s+)(?P<names>[^,;?]+?(?:,\s*[^,;?]+?)*,?\s+and\s+[^,;?]+?)(?P<tail>\s+(?:as\s+(?:done|complete[d]?)|(?:off|from)\s+(?:my|the)\s+[\w\s-]*(?:list|calendar)|(?:to|by|until)\s+\S.*))?[\s.!]*$", re.I)
+_TWO = re.compile(rf"^(?P<lead>\s*(?:please\s+)?(?:delete|cancel|remove|mark|move|push|reschedule|postpone|tick\s+off|check\s+off)\s+)(?P<names>[^,;?]+?(?:,\s*[^,;?]+?)*,?\s+and\s+[^,;?]+?)(?P<tail>\s+(?:as\s+(?:done|complete[d]?)|(?:off|from)\s+(?:my|the)\s+[\w\s-]*(?:list|calendar)|(?:on\s+)?{_DAY}(?:\s+\d{{4}}-\d\d-\d\d)?|(?:to|by|until)\s+\S.*))?[\s.!]*$", re.I)
 
 
 def _two_of_them(text: str) -> str:
