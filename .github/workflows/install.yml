@@ -41,7 +41,7 @@ jobs:
           x=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); [ -z "$x" ] || sudo xcode-select -s "$x"
           cd ~/.macalendar-iphone
           xcodebuild -project MACalendar-iOS/MACalendar-iOS.xcodeproj -scheme MACalendar-iOS -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > log 2>&1 \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build > log 2>&1 \
             || { grep -m5 error: log; exit 1; }
           app=$(find build/Build/Products -maxdepth 2 -name MACalendar-iOS.app | head -1)
           for part in "$app" "$app"/PlugIns/*.appex; do
