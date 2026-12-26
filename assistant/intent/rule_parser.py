@@ -3532,7 +3532,8 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             if tok.lower_ == "with" and not _in_temporal(tok, temporal_spans):
                 for child in tok.children:
                     if child.pos_ in ("PROPN", "NOUN") and not _in_temporal(child, temporal_spans):
-                        attendees.append(child.text)
+                        # "with mom and dad" is both of them; mom alone was invited (2026-12-26)
+                        attendees += [t.text for t in (child, *child.conjuncts) if t.pos_ in ("PROPN", "NOUN") and not _in_temporal(t, temporal_spans)]
         if attendees:
             slots["attendees"] = attendees
             # "set a meeting with Ravid" → title "meeting with Ravid" instead of a bare placeholder

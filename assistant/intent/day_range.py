@@ -102,10 +102,12 @@ def _a_list(of: str) -> str:
     return rf"{of}(?:\s*,\s*(?:on\s+)?{of})*\s*,?\s+and\s+(?:on\s+)?{of}\b"
 
 
+#: "the 1st and 15th", "january 5th and 12th": the month is the first one's
+_NTH = r"\d{1,2}(?:st|nd|rd|th)"
 _NAMED = rf"(?:(?:(?:this|next)\s+)?(?:{_DAY})|today|tomorrow)"
 #: "monday, wednesday and friday": days in a list, not a stretch of them and not a
 #: repeat. All names or all dates: "friday, april 21st" is one day said twice.
-_LISTED = re.compile(rf"(?<!\bbetween )(?<!\bnot )\b(?:{_a_list(_NAMED)}|{_a_list(f'(?:{_DATE})')})(?!\s+(?:to|until|through)\b)")
+_LISTED = re.compile(rf"(?<!\bbetween )(?<!\bnot )\b(?:{_a_list(_NAMED)}|{_a_list(f'(?:{_DATE})')}|(?:{_DATE})(?:,\s*{_NTH})*\s*,?\s+and\s+{_NTH}\b(?!\s+(?:of\s+)?(?:{_MONTH})))(?!\s+(?:to|until|through)\b)")
 
 
 def listed(text: str) -> list[str]:
@@ -113,13 +115,16 @@ def listed(text: str) -> list[str]:
     found = _LISTED.findall(low := text.lower())
     if len(found) != 1 or re.search(r"\b(?:every|each|weekly|or)\b", low):
         return []
-    days = re.findall(rf"{_NAMED}|{_DATE}", found[0])
+    days = re.findall(rf"{_NAMED}|{_DATE}|{_NTH}", found[0])
+    # one month for them all, said first or last: "the 3rd and 10th of february"
+    month = next((m[0] for d in (days[0], days[-1]) if (m := re.search(_MONTH, d))), "the")
+    days = [f"{month} {d.removeprefix('the ')}" if re.fullmatch(rf"(?:the )?{_NTH}", d) else d for d in days]
     return days if len({d.split()[-1] if d.startswith(("this ", "next ")) else d for d in days}) == len(days) else []
 
 
 def without_last_day(title: str) -> str:
     """A title less the end of the list of days left on it: "pay rent and the 15th"."""
-    return re.sub(rf"(?:\s*,)?\s+and\s+(?:on\s+)?(?:{_NAMED}|{_DATE})\s*$", "", title, flags=re.I)
+    return re.sub(rf"(?:\s*,)?\s+and\s+(?:on\s+)?(?:{_NAMED}|{_DATE}|{_NTH})\s*$", "", title, flags=re.I)
 
 
 _CLOCK = r"(?:\s+(?:at\s+)?\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)?)?(?:\s+(?:morning|afternoon|evening|night))?"
