@@ -53,7 +53,7 @@ def name_it(text: str) -> str:
     same", and those rows noted as the ones meant; else as it was."""
     ctx = ContextMemory()
     got = _read(ctx, text)
-    said, ctx.meant = got or (_two_of_them(text), ())
+    said, ctx.meant = got or (_renamed(_two_of_them(text)), ())
     ctx.starts(said, asked=bool(_QUESTION.match(said)))
     return said
 
@@ -122,8 +122,26 @@ def _two_of_them(text: str) -> str:
     return " and ".join(f"{lead} the {n}{tail}" if _plain(n) in events else f"{lead} {n}{' from my list' if drops else tail}" for n in names)
 
 
+_INTO = re.compile(r"^\s*(?:please\s+)?(?:change|turn)\s+(?P<old>[^,;?]+?)\s+(?:in)?to\s+(?P<new>[a-z][^,;?]*?)[\s.!]*$", re.I)
+
+
+_A_TIME = re.compile(rf"\d|\b(?:{_DAY}|hours?|minutes?|noon|midnight|morning|afternoon|evening|night|week|month|due|done|end|start)\b", re.I)
+
+
+def _renamed(text: str) -> str:
+    """"Change the haircut to beard trim": another name, when that is one of theirs and
+    the new one says no time, place in a list, or anything else to set."""
+    if not (m := _INTO.match(text)) or _A_TIME.search(m["new"]) or _REPEATS.search(m["new"]) or re.search(r"\b(?:priority|urgent|list|calendar|and\s+(?:move|add|delete))\b", m["new"], re.I):
+        return text
+    from assistant import clock
+    from assistant.db import get_db
+    db = get_db()
+    ours = [*db.upcoming_event_titles(clock.today().isoformat()), *(t["title"] for t in db.get_todos(include_completed=False))]
+    return f"rename {m['old']} to {re.sub(r'^an? ', '', m['new'], flags=re.I)}" if _plain(m["old"]) in map(_plain, ours) else text
+
+
 def _plain(title: str) -> str:
-    return " ".join(re.findall(r"\w+", re.sub(r"^(?:the|my)\s+", "", title.strip().lower())))
+    return " ".join(re.findall(r"\w+", re.sub(r"^(?:the|my|an?)\s+", "", title.strip().lower())))
 
 
 def _reworded(text: str, kind: str, title: str) -> str | None:
