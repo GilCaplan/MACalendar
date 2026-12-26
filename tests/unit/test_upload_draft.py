@@ -99,18 +99,18 @@ def test_the_clause_beside_a_bare_said_decides_the_repeat():
     doc = json.loads(out["json"])
     standup, swim = doc["events"]
     assert standup["recurrence"] == "weekly" and standup["recur_days"] == \
-        ["monday", "tuesday", "wednesday", "thursday", "friday"]
+        ["sunday", "monday", "tuesday", "wednesday", "thursday"]
     assert swim["recurrence"] == "weekly" and swim["recur_days"] == ["monday", "thursday"]
     # rent's 09:00 was never said: one to-do, not an event and a to-do
     assert doc["todos"] == [{"title": "pay rent", "due_date": "2027-01-01"}]
 
 
-def test_every_other_week_is_said_to_be_written_weekly():
+def test_every_other_week_is_two_weeks_apart():
     call, _ = _fake({"events": [{"said": "sync every other tuesday 10am", "repeats": "weekly",
                                  "title": "Sync", "date": "2026-12-22", "start_time": "10:00",
                                  "end_time": "11:00", "recur_days": ["tuesday"]}], "todos": []})
     out = draft.draft("sync every other tuesday 10am", None, today=TODAY, call=call)
-    assert any("every other week" in w for w in out["warnings"])
+    assert out["warnings"] == [] and [(e["recurrence"], e["recur_every"]) for e in json.loads(out["json"])["events"]] == [("weekly", 2)]
 
 
 def test_a_title_the_words_never_said_is_pointed_out_not_removed():

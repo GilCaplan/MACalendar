@@ -62,7 +62,7 @@ def _keep_new_occurrences(event_id) -> tuple[int, int]:
 #: what an upload may change on an object it matched, as each form can
 _EVENT_EDIT = ("title", "start_time", "end_time", "location", "description", "category", "attendees",
                "reminder_minutes", "color")
-_SERIES_SHAPE = ("recurrence", "recurrence_end", "recur_days")
+_SERIES_SHAPE = ("recurrence", "recurrence_end", "recur_days", "recur_every")
 _TODO_EDIT = ("title", "notes", "list_name", "due_date", "priority", "tags", "quantity")
 #: the token an upload gives an item with no id
 _CONTENT = "upload:"

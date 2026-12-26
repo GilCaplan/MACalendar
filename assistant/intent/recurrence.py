@@ -15,7 +15,7 @@ Two rules the project already fixed elsewhere and this must honour:
     fires eleven times nobody asked for, so it is the one cadence rounding
     could not honestly cover) — anything else is ROUNDED to one of those,
     and `rounded_from` carries the original words so the reply can announce
-    it ("every other tuesday" → weekly).
+    it ("twice a week" → weekly). "Every N" of them is kept (`every`).
   • a weekly series starts on the SOONEST day the sentence names, not on
     whatever date happened to parse.
 """
@@ -42,7 +42,37 @@ _DAY_LIST_RE = re.compile(
     rf"\b(?:(?:every|each|on)\s+{_DAY}|(?:{'|'.join(_FULL)})s)"
     rf"(?:\s*(?:,|&|\band\b|\bor\b)\s*(?:and\s+)?{_DAY}\b)*", re.I)
 
-_FEW = r"(?:\d{1,2}|two|three|four|five|six)"
+_COUNTS = {"other": 2, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4, "couple of": 2,
+           **{w: n for n, w in enumerate(("two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+                                          "eleven", "twelve"), 2)}}
+_UNITS = {"day": "daily", "week": "weekly", "month": "monthly", "year": "yearly"}
+#: "every 3 days", "every other month", "every second tuesday", "fortnightly". Kept as
+#: said since 2026-12-26 (Gil: "whatever you want", asked if rounding them should stay).
+#: "the second tuesday of every month" and "every second tuesday of the month" are not it.
+_EVERY_N = re.compile(
+    rf"\b(?:every|each)\s+(\d{{1,2}}|{'|'.join(_COUNTS)})\s+((?:day|week|month|year)s?|{_DAY}(?:\s*(?:,|&|\band\b)\s*(?:and\s+)?{_DAY}\b)*)\b(?!\s+(?:of|in)\s+(?:the|each|every)\b)"
+    rf"|\balternate\s+(days|weeks|months|{_DAY})\b|\b(?:every|once\s+a)\s+fortnight\b|\bfortnightly\b|\bbi-?weekly\b", re.I)
+_WORK_WEEK = re.compile(r"\b(?:every|each)\s+(?:week|work)\s?day\b|\bweekdays\b", re.I)
+
+
+def every_n(text: str) -> tuple[int, str, tuple[int, int]] | None:
+    """(3, "daily", its place) for "every 3 days"; None when it comes every time."""
+    for m in _EVERY_N.finditer(text):
+        said, unit = (m[1] or "other").lower(), (m[2] or m[3] or "week").lower()
+        n = int(said) if said.isdigit() else _COUNTS[said]
+        if n > 1:
+            return n, _UNITS.get(unit.rstrip("s"), "weekly"), m.span()
+    return None
+
+
+def work_days() -> list[str]:
+    """The days "every weekday" is: Sunday to Thursday for whoever keeps Shabbat in
+    Israel, else Monday to Friday. The reply names them."""
+    from assistant import observance
+    from assistant.named_days import _israel
+    return [_FULL[6], *_FULL[:4]] if observance.is_enabled() and _israel() else list(_FULL[:5])
+
+
 #: (pattern, cadence, needs_announcing) — order matters, first match wins.
 _PATTERNS = [
     # THE FORMS THE DEEP READER KNEW AND THIS ONE DID NOT (2026-09-25). Board D
@@ -51,18 +81,12 @@ _PATTERNS = [
     # "every other day" (read as WEEKLY) booked a one-off or the wrong series
     # on the fast path. Same cadence and the same rounding as
     # `decompose_validate.resolve.resolve_recurrence`, so the tracks agree.
-    (rf"\bevery\s+(?:other|second|third|{_FEW})\s+days?\b", "daily", True),         # rounded: every 2, 3 days
-    (rf"\bevery\s+{_FEW}\s+weeks\b", "weekly", True), (rf"\bevery\s+{_FEW}\s+months\b", "monthly", True),
-    (rf"\bevery\s+(?:second|third)\s+(?:week|{_DAY})\b(?!\s+of\b)", "weekly", True),
     (r"\bevery\s+weekend\b|\bweekends\b", "weekly", True),  # rounded: Sat+Sun
     (r"\bonce\s+a\s+week\b|\bonce\s+weekly\b", "weekly", False),
     (r"\bonce\s+a\s+month\b", "monthly", False),
     (r"\bonce\s+a\s+day\b", "daily", False),
     (r"\bonce\s+a\s+year\b", "yearly", False),
-    (r"\bevery\s+fortnight\b|\bfortnightly\b|\bbi-?weekly\b", "weekly", True),
     (r"\bevery\s+(?:morning|afternoon|evening|night)\b|\bnightly\b", "daily", False),
-    (r"\bevery\s+other\s+(\w+)\b", "weekly", True),      # rounded: fortnightly
-    (r"\bevery\s+(?:week)?day\b", "daily", True),        # "every weekday" rounds
     (r"\bevery\s+day\b|\bdaily\b|\beach\s+day\b", "daily", False),
     (r"\bevery\s+week\b|\bweekly\b|\beach\s+week\b", "weekly", False),
     (r"\bevery\s+month\b|\bmonthly\b|\beach\s+month\b", "monthly", False),
@@ -79,10 +103,10 @@ _PATTERNS = [
 class Recurrence:
     """What one command said about repeating. `cadence` None ⇒ not recurring."""
 
-    __slots__ = ("cadence", "anchor_weekday", "rounded_from", "span", "days")
+    __slots__ = ("cadence", "anchor_weekday", "rounded_from", "span", "days", "every")
 
     def __init__(self, cadence=None, anchor_weekday=None,
-                 rounded_from=None, span=None, days=None):
+                 rounded_from=None, span=None, days=None, every=1):
         self.cadence = cadence
         self.anchor_weekday = anchor_weekday     # 0=Monday … 6=Sunday, or None
         self.rounded_from = rounded_from         # the words we rounded, or None
@@ -95,6 +119,7 @@ class Recurrence:
         #: Full weekday names a WEEKLY series lands on when the sentence named
         #: more than one ("tuesday", "thursday"); empty for one day or none.
         self.days = list(days or [])
+        self.every = every                       # every N of them: "every 3 days" is daily, 3
 
     def __bool__(self) -> bool:
         return self.cadence is not None
@@ -112,9 +137,21 @@ class Recurrence:
         return today + datetime.timedelta(days=delta)
 
 
+def _named_days(low: str) -> list[int]:
+    return [_WEEKDAYS[w] for w in re.findall(rf"\b({_DAY_ALT})s?\b", low)]
+
+
 def detect(text: str) -> Recurrence:
     """Read the cadence out of a command. Deterministic, no LLM."""
     low = text.lower()
+    if apart := every_n(low):
+        n, cadence, span = apart
+        own = _named_days(low[slice(*span)])
+        named = own or (_named_days(low) if cadence == "weekly" else [])
+        return Recurrence(cadence, named[0] if named else None, span=span, every=n,
+                          days=[_FULL[d] for d in own] if len(own) > 1 else None)
+    if work := _WORK_WEEK.search(low):
+        return Recurrence("weekly", span=work.span(), days=work_days())
     for pattern, cadence, rounds in _PATTERNS:
         m = re.search(pattern, low)
         if not m:

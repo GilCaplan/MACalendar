@@ -18,6 +18,7 @@ import datetime as _dt
 import json
 import re
 
+from assistant.intent.recurrence import every_n, work_days
 from assistant.upload import schema
 
 #: the most text one draft takes — a page of notes, not a book
@@ -161,7 +162,7 @@ def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
       start too (the upload then makes it an hour);
     - a time the text never says makes the event a to-do on its day;
     - the repeat the words say wins over the model's: "every weekday"
-      (Mon-Fri), "every month", "daily" / "every morning", "every monday" /
+      (the working week), "every month", "daily" / "every morning", "every monday" /
       "mondays", two or more weekdays; ONE weekday with no repeat word is
       the day it is on, not a series;
     - a lone weekday pushed a week late ("by friday" is this friday;
@@ -192,11 +193,17 @@ def _repair(kind: str, item: dict, said: str, text: str, today) -> str:
         if day:
             item["due_date"] = day
         kind = "todos"
+    apart = every_n(clause) if kind == "events" else None
+    if apart:                                      # "every other tuesday": weekly, 2 apart
+        item["recur_every"], item["recurrence"], _ = apart
+        words = words - {"every"}
+        if item["recurrence"] != "weekly":
+            item.pop("recur_days", None)
     named = [d for d in _WEEKDAYS if d in words or d + "s" in words]
     if any(d + "s" in words for d in _WEEKDAYS):
         words = words | {"every"}                  # "mondays" is every monday
     if kind == "events" and ("weekdays" in words or words >= {"every", "weekday"}):
-        item["recurrence"], item["recur_days"] = "weekly", list(_WEEKDAYS[:5])   # "every weekday"
+        item["recurrence"], item["recur_days"] = "weekly", work_days()   # "every weekday"
     if kind == "events" and ("monthly" in words or {"every", "month"} <= words):
         item["recurrence"] = "monthly"
         item.pop("recur_days", None)
@@ -319,9 +326,6 @@ def _tidy(raw: dict, text: str, today) -> tuple[dict, list[str]]:
     warnings = [f"{'Event' if k == 'events' else 'To-do'} {i + 1}: it is not in your text — check it"
                 for k, v in lists.items() for i, item in enumerate(v)
                 if any(item is d for d in doubtful)]
-    if re.search(r"\bevery (other|second|2nd)\b|\bbiweekly\b|\bfortnight", text, re.I):
-        warnings.append("every other week is not a repeat the calendar keeps: it is written "
-                        "weekly, so edit it or delete the weeks between")
     if repeats:
         warnings.append(f"{repeats} {'copy' if repeats == 1 else 'copies'} of the same item "
                         f"{'was' if repeats == 1 else 'were'} folded into one (a series is one item)")

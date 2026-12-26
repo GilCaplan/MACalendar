@@ -117,12 +117,32 @@ def test_how_long_and_what_it_is_called(say, fresh_calendar, said, title, start,
     assert (e["title"].lower(), e["start_time"], e["end_time"]) == (title, start, end)
 
 
-@pytest.mark.parametrize("said, cadence", [("therapy every second tuesday at 5pm", "weekly"), ("water the plants every three days", "daily"),
-                                           ("swim every two weeks on monday at 5pm", "weekly")])
-def test_a_repeat_it_cannot_keep_is_rounded_and_said(say, fresh_calendar, said, cadence):
+@pytest.mark.parametrize("said, words, dates", [
+    ("therapy every second tuesday at 5pm", "every 2 weeks", ["2026-12-29", "2027-01-12", "2027-01-26"]),
+    ("water the plants every three days", "every 3 days", ["2026-12-25", "2026-12-28", "2026-12-31"]),
+    ("swim every two weeks on monday at 5pm", "every 2 weeks", ["2026-12-28", "2027-01-11", "2027-01-25"]),
+    ("yoga every other monday and wednesday at 6pm", "every 2 weeks on Monday and Wednesday", ["2026-12-28", "2026-12-30", "2027-01-11"]),
+    ("rent every other month on the 1st", "every 2 months", ["2027-01-01", "2027-03-01", "2027-07-01"]),       # 1 may is Shabbat
+    ("standup every weekday at 9am", "every weekday, Sunday to Thursday", ["2026-12-27", "2026-12-28", "2026-12-29"])])
+def test_a_repeat_comes_as_far_apart_as_said(say, fresh_calendar, said, words, dates):
+    """All of these were rounded, to every day or every week (Gil, 2026-12-26)."""
     reply = say(said)
-    assert "I can only repeat" in reply and f"became {cadence}" in reply
-    assert fresh_calendar.search_events(said.split(" every")[0])[0]["recurrence"] == cadence
+    assert words in reply and "I can only repeat" not in reply
+    assert [e["date"] for e in fresh_calendar.search_events(said.split(" every")[0])][:3] == dates
+
+
+def test_a_repeat_keeps_its_distance_when_changed(fresh_calendar):
+    db = fresh_calendar
+    first = db.create_event_from_dict({"title": "swim", "date": "2027-01-04", "start_time": "17:00", "end_time": "18:00",
+                                       "recurrence": "weekly", "recur_every": 2, "recurrence_end": "2027-02-28"})
+    dates = lambda: [e["date"] for e in db.get_series_events(first)]                                            # noqa: E731
+    assert dates() == ["2027-01-04", "2027-01-18", "2027-02-01", "2027-02-15"]
+    db.update_series(first, first, recurrence_end="2027-02-14")
+    assert dates() == ["2027-01-04", "2027-01-18", "2027-02-01"]
+    db.move_series_start(first, "2026-12-15")
+    assert dates()[:2] == ["2026-12-21", "2027-01-04"]
+    db.update_series(first, first, recurrence="daily", recurrence_end="2027-01-07")
+    assert dates()[-3:] == ["2027-01-05", "2027-01-06", "2027-01-07"]
 
 
 def test_the_second_tuesday_of_a_month_is_one_day(say, fresh_calendar):

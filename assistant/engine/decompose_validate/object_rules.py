@@ -32,6 +32,7 @@ from assistant.engine.decompose_validate.text_helpers import unsupported_cadence
 #: weeks from now", "now that" …), shared with the tagger and FastRule.
 from assistant.intent.lead_time import COUNTS_BACK  # noqa: E402
 from assistant.intent.now_word import says_now as _says_now  # noqa: E402
+from assistant.intent.recurrence import every_n
 
 _JUNK_TITLES = {"task", "tasks", "todo", "event", "events", "reminder",
                 "list", "item", "items"}
@@ -315,6 +316,15 @@ def _rule_moved_to_the_coming_one(state, item, intent, now) -> None:
     if m and (day := week_on_if_gone(m[0], was, getattr(intent, "new_start_time", None) or "00:00", now)):
         setattr(intent, field, day)
         state.add_fix("validate", "moved_to_the_coming_one", str(was), day, note="the day named is today's, a week on")
+
+
+def _rule_every_n(state, intent, said: str) -> None:
+    """"Every 3 days", "every second tuesday": how far apart, whichever reader built the event."""
+    if apart := every_n(said):
+        intent.recur_every, cadence, _ = apart
+        if intent.recurrence != cadence:
+            state.add_fix("validate", "cadence", str(intent.recurrence or ""), cadence, note="as said")
+            intent.recurrence = cadence
 
 
 def _rule_series_default_end(state, intent, item=None) -> None:

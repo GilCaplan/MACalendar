@@ -354,9 +354,9 @@ def test_due_next_monday_is_deterministic(cfg):
 def test_unsupported_cadence_is_announced_not_silent(cfg):
     it = _item("create_event", _event_intent(
         title="pilates", date="2026-09-08", recurrence="weekly"))
-    st = _state("pilates every other tuesday at 6pm", [it])
+    st = _state("pilates twice a week at 6pm", [it])
     validate.run_objects(st, cfg)
-    assert any("every other week" in m for m in st.messages)
+    assert any("more than once a period" in m for m in st.messages)
 
 
 # --- observance gate (engine rule — AI-created events only) ------------------

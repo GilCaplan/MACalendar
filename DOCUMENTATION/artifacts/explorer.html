@@ -2885,7 +2885,7 @@ series_id   NULL
       <tr><td>a weekly series anchored on the wrong day</td><td>it starts on the soonest day the sentence names</td></tr>
       <tr><td>&ldquo;gym on monday and wednesday&rdquo;</td><td>one on each day the words list</td></tr>
       <tr><td>&ldquo;swap piano and yoga&rdquo;, &ldquo;undo that&rdquo;</td><td>answered that one change cannot do it, not tried on the nearest event</td></tr>
-      <tr><td>an unsupported cadence</td><td>rounded to daily, weekly, monthly or yearly &mdash; and <em>announced</em> in the reply</td></tr>
+      <tr><td>an unsupported cadence, like &ldquo;twice a week&rdquo;</td><td>rounded to daily, weekly, monthly or yearly &mdash; and <em>announced</em> in the reply</td></tr>
       <tr><td>&ldquo;remove X from my list&rdquo; parsed as a new task</td><td>a remove instruction is the delete it says, never a row</td></tr>
       <tr><td>&ldquo;does my daughter have a recital?&rdquo;</td><td>a question asks; it does not create</td></tr>
       <tr><td>&ldquo;should I add yoga tomorrow?&rdquo;</td><td>neither created nor dropped &mdash; offered, and it waits</td></tr>
@@ -2900,10 +2900,10 @@ series_id   NULL
       <tr><td>a clock that is not on the clock &mdash; &ldquo;30:00&rdquo;, hour thirty</td><td>dropped, never written; the item takes the untimed floor and the reply says so. Two live rows once carried it</td></tr>
     </table></div>
     <p>English supports both readings of &ldquo;until&rdquo;, so the project picks one and applies it
-    everywhere rather than guessing per sentence. A cadence is only ever daily, weekly, monthly or yearly &mdash; rounding a yearly series to monthly would book it twelve times too often; anything
-    else is rounded to one of those, and the rounding is said out loud rather than done quietly —
-    &ldquo;every other tuesday&rdquo; became one event before anyone noticed, and &ldquo;every
-    weekday&rdquo; books Shabbat.</p>
+    everywhere rather than guessing per sentence. A cadence is only ever daily, weekly, monthly or yearly &mdash; rounding a yearly series to monthly would book it twelve times too often; how many
+    apart is kept beside it (&ldquo;every 3 days&rdquo;, &ldquo;every other tuesday&rdquo;). Anything
+    else, like &ldquo;twice a week&rdquo;, is rounded to one of those, and the rounding is said out loud
+    rather than done quietly.</p>
     <p>The weekly-anchor rule has a scar to show: &ldquo;stand-up every Sunday and Tuesday at 9&rdquo; once
     produced 106 events, not one of them on a Sunday or a Tuesday.</p>
     <h3>And one rule that refuses rather than repairs</h3>
@@ -3084,7 +3084,7 @@ series_id   NULL
       self-correction. Idempotent, and it never touches titles, dates, times or targets.</td></tr>
       <tr><td>lead_time</td><td>&ldquo;remind me 30 minutes before&rdquo; &rarr; a number of minutes. It
       returns the text unchanged when the clause IS the whole command.</td></tr>
-      <tr><td>recurrence</td><td>the cadence, rounded to daily/weekly/monthly/yearly, carrying the original words
+      <tr><td>recurrence</td><td>the cadence and how many apart, rounded to daily/weekly/monthly/yearly when it is neither, carrying the original words
       so the reply can announce the rounding, and the soonest weekday the sentence names.</td></tr>
       <tr><td>coordination</td><td>does this &ldquo;and&rdquo; join two THINGS or two ASKS?</td></tr>
       <tr><td>list_split · quantity</td><td>one title into several items, capped at ten items; and a spoken
