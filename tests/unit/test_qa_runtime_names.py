@@ -40,6 +40,23 @@ def test_voice_transcribe_returns_the_words(monkeypatch):
     assert body["text"]
 
 
+@pytest.mark.parametrize("road", ["/voice", "/voice/transcribe", "/voice/stream"])
+def test_speech_that_fails_is_said_in_words(monkeypatch, road):
+    """The phone's card showed "MLX Whisper transcription failed: … set 'HF_HUB_OFFLINE=0'"."""
+    from assistant.api import server
+    from assistant.exceptions import WhisperError
+
+    class STT:
+        def transcribe(self, audio):
+            raise WhisperError("Whisper transcription failed: set 'HF_HUB_OFFLINE=0'")
+    monkeypatch.setattr(server, "_get_stt", lambda: STT())
+    app = server.create_app()
+    app.config["TESTING"] = True
+    said = app.test_client().post(road, data={"audio": (io.BytesIO(_wav()), "a.wav")},
+                                  content_type="multipart/form-data").get_data(as_text=True)
+    assert "turn that recording into words" in said and "HF_HUB" not in said.split('"message"')[-1].split('"trace"')[0]
+
+
 def test_a_panel_that_fails_to_reload_does_not_take_the_window_down():
     pytest.importorskip("PyQt6.QtWidgets")
     from assistant.calendar_ui.window import CalendarWindow

@@ -34,6 +34,7 @@ struct TranslateView: View {
     @State private var translated = ""
     @State private var translating = false
     @State private var sent = ""                    // the text the shown answer belongs to
+    @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
@@ -42,7 +43,8 @@ struct TranslateView: View {
                     ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                choices
+                .onChange(of: mode) { _ in if !away { message = "" } }        // it was about the other one
+                if mode == .document || !typing { choices }     // a small phone has no room for them over the keyboard
                 if mode == .document {
                     documents
                 } else {
@@ -54,6 +56,7 @@ struct TranslateView: View {
             }
             .padding(.horizontal)
             .navigationTitle("MACTranslate")
+            .navigationBarTitleDisplayMode(.inline)             // the large one lay over the switch once the keyboard was up
             .task { await loadOptions() }
             .task { await poll() }
             .task { await followText() }
@@ -334,6 +337,13 @@ struct TranslateView: View {
     private var textBox: some View {
         VStack(spacing: 8) {
             TextEditor(text: $input)
+                .focused($typing)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { typing = false }
+                    }
+                }
                 .environment(\.layoutDirection, Self.readsRTL(input) ? .rightToLeft : .leftToRight)
                 .frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
@@ -355,6 +365,7 @@ struct TranslateView: View {
     }
 
     private func translateText() async {
+        typing = false
         translating = true
         sent = input
         let assertion = BackgroundAssertion()
@@ -381,7 +392,7 @@ struct TranslateView: View {
         guard t.text == sent else { return }        // an answer about an older text
         translating = job.busy
         if job.status == "done" { translated = t.translation }
-        if job.status == "failed" { message = job.error }
+        if job.status == "failed" && mode == .text { message = job.error }
     }
 
     /// Follows the last text while the tab is open; the work itself does not need it.
