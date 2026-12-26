@@ -211,3 +211,8 @@ def test_the_call_is_not_the_coffee(db):
 def test_the_name_is_looked_for_in_full(text, title, action, whole):
     from assistant.engine.decompose_validate.object_rules import _name_in_full
     assert _name_in_full(text, title, action) == whole
+
+
+def test_the_lunch_thing_is_the_lunch():
+    from assistant.common.naming import mostly_named
+    assert mostly_named({"lunch", "thing"}, "Lunch with Priya Raman")

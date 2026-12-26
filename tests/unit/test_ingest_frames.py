@@ -186,6 +186,12 @@ def test_how_long_a_series_runs(said, read):
     ("gym sunday from 6 to 7 and yoga from 8 to 9", "gym sunday from 6 to 7 and yoga from 8 to 9"),
     ("dentist on the 14th at 3 and remind me the day before", "dentist on the 14th at 3 and remind me a day before"),           # an event of its own
     ("remind me the day before the wedding", "remind me the day before the wedding"),
+    ("take the eye test out of my calendar", "remove the eye test from my calendar"),             # read out today's events
+    ("i don't need the dentist anymore", "cancel the dentist"),
+    ("we're not doing the budget review", "cancel the budget review"),
+    ("forget about the haircut", "cancel the haircut"), ("don't forget the haircut", "remind me about the haircut"),
+    ("no need to call the landlord", "remove call the landlord from my list"),
+    ("i don't need to call the landlord", "i don't need to call the landlord"),
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read

@@ -599,7 +599,7 @@ _NOT_TOLD = re.compile(
 _TAKES_AWAY = re.compile(
     r"\b(?:cancel|call(?:ed|ing)?\s+off|delet|remov|era[sz]|earse|clear|drop|scrap|scratch|nix|trash|ditch|wipe|rid\s+of|throw|toss|skip|cross|strike|discard|kill|undo|lose|no\s+longer|anymore"
     r"|not\s+(?:happening|going|doing)|forget|never\s*mind|don['\u2019]?t\s+need|(?:won|can)['\u2019]?t|called\s+off|is\s+off)"
-    r"|\btak(?:e|ing)\b.*\b(?:off|out)\b(?!\s+(?:of\s+)?(?:the|my)\s+(?!(?:\w+[\s-]+){0,3}?(?:calendar|calender|calander|diary|agenda|schedule|list|to-?\s?dos?|tasks?|plans?|week|day)\b))", re.I)
+    r"|\b(?:tak(?:e|ing)|get)\b.*\b(?:off|out)\b(?!\s+(?:of\s+)?(?:the|my)\s+(?!(?:\w+[\s-]+){0,3}?(?:calendar|calender|calander|diary|agenda|schedule|list|to-?\s?dos?|tasks?|plans?|week|day)\b))", re.I)
 
 
 _NOT_A_NAME = (r"(?:(?:my|the|our|today|tomorrow)(?:['\u2019]s)?\s+)?(?:[\w-]+\s+){0,2}?(?:list|calendar|diary|agenda|schedule|to-?\s?dos?|tasks?)\b"
@@ -709,6 +709,8 @@ _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
 _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) for p, why in (
     (r"(?:i|we)\s+(?:can['\u2019]?t|cannot|won['\u2019]?t\s+be\s+able\s+to|can\s+not)\s+(?:make\s+it\s+to|make|come\s+to|go\s+to|attend)\s+\S(?!.*\b(?:take|cancel|delete|remove|move|reschedule|push)\b)",
      "it stays on your calendar. Say \"cancel\" and its name to take it off"),
+    (r"(?!(?:i|we|you)\b)[a-z]+\s+(?:can['\u2019]?t|cannot|won['\u2019]?t\s+be\s+able\s+to)\s+(?:make|come\s+to)\s+(?!.*\b(?:take|cancel|delete|remove|move|reschedule|push)\b)\S",
+     "it stays on your calendar. Say \"cancel\" or \"move\" and its name to change it"),
     (r"(?:set|start)\s+(?:a|an|the)\s+(?:\S+\s+){0,3}?timer\b(?:\s+(?:for|of)\s+[^,.;]*)?[.!]?\s*$", "I can't start a timer by voice. Use MACTimer"),
     (r"remind\s+me\s+(?:(?:the|a|an|one|two|three|four|\d+)\s+)?(?:hours?|days?|nights?|evening|morning|weeks?)\s+before\s+(?:the|my|our)\s+\S.*?\s+to\s+\S",
      "I can't count back from an event yet. Say the day to remind you"),
