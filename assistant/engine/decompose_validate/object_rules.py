@@ -602,7 +602,7 @@ _TAKES_AWAY = re.compile(
     r"|\b(?:tak(?:e|ing)|get)\b.*\b(?:off|out)\b(?!\s+(?:of\s+)?(?:the|my)\s+(?!(?:\w+[\s-]+){0,3}?(?:calendar|calender|calander|diary|agenda|schedule|list|to-?\s?dos?|tasks?|plans?|week|day)\b))", re.I)
 
 
-_NOT_A_NAME = (r"(?:(?:my|the|our|today|tomorrow)(?:['\u2019]s)?\s+)?(?:[\w-]+\s+){0,2}?(?:list|calendar|diary|agenda|schedule|to-?\s?dos?|tasks?)\b"
+_NOT_A_NAME = (r"(?:(?:my|the|our|today|tomorrow)(?:['\u2019]s)?\s+)?(?:[\w-]+\s+){0,2}?(?:list|cal[ae]nd[ae]r|callend[ae]r|diary|agenda|schedule|to-?\s?dos?|tasks?)\b"
                r"|(?:the|my|our)\s+(?:week|month|day|morning|afternoon|evening|weekend|rest|moment|time|next|last|first|\d)"
                r"|(?:today|tonight|tomorrow|yesterday|this|next|last|now|good|ever|me|us|you|it|that|them|an?|half|noon|midnight|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
                r"|then|early|earlier|later?|real|sure|free|every|each|all|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|january|february|march|april|may|june|july|august|september|october|november|december)\b|\d")
