@@ -448,3 +448,14 @@ def test_an_old_file_is_not_taken_for_chinese():
     for code, enc in (("he", "cp1255"), ("ru", "cp1251"), ("tr", "cp1254"), ("zh", "gb18030"), ("yue", "big5hkscs")):
         text = SAID[code] + "\n" + SAID[code]
         assert decode_text(text.encode(enc)) == text
+
+
+def test_a_space_the_model_lost_between_two_hebrew_words_is_put_back():
+    from assistant.features.translate import checks, languages
+    from assistant.features.translate.languages import dates
+    he, en = languages.get("he"), languages.get("en")
+    got = dates.settle("עדכון אחרוןשיטת תשלום", en, he)
+    assert got == "עדכון אחרון שיטת תשלום" and "spelling" not in checks.problems("Last update Payment method", got, "he", "en")
+    for wrong in ("מםשלה", "חוףיות", "החוףנית"):                # misspellings: still flagged
+        assert dates.settle(wrong, en, he) == wrong
+    assert "spelling" in checks.problems("Government", "מםשלה", "he", "en")
