@@ -127,6 +127,7 @@ struct VoiceButton: View {
         // The chip floats above the mic as an overlay so the mic never moves and
         // stays level with the "+" button next to it.
         micButton.overlay(alignment: .top) {
+            Group {
             if status == .review {
                 HStack(spacing: 6) {
                     Button { redo() } label: { Label("Redo", systemImage: "arrow.counterclockwise") }
@@ -229,9 +230,11 @@ struct VoiceButton: View {
                 .offset(y: -40)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
+            }
+            .modifier(InsideTheScreen())
         }
         .overlay(alignment: .top) {
-            if let h = hint { hintCard(h) }
+            Group { if let h = hint { hintCard(h) } }.modifier(InsideTheScreen())
         }
         .animation(.easeInOut(duration: 0.2), value: hint)
         .animation(.easeInOut(duration: 0.2), value: canReopen)
@@ -1345,6 +1348,25 @@ private struct QuickFixSheet: View {
     }
 }
 
+
+/// Moves what hangs over the mic sideways until it is all on the screen: in
+/// Calendar the mic sits left of the middle, and on a small phone the recording
+/// card and "Redo" ran off the left edge.
+private struct InsideTheScreen: ViewModifier {
+    @State private var dx: CGFloat = 0
+    func body(content: Content) -> some View {
+        // measured outside the offset, so moving it does not change the measure
+        content.offset(x: dx).background(GeometryReader { geo in
+            Color.clear
+                .onAppear { fit(geo.frame(in: .global)) }
+                .onChange(of: geo.frame(in: .global)) { fit($0) }
+        })
+    }
+    private func fit(_ f: CGRect) {
+        let right = UIScreen.main.bounds.width - 8
+        dx = f.minX < 8 ? 8 - f.minX : min(0, right - f.maxX)
+    }
+}
 
 /// The box a command is typed into: the keyboard comes up at once, Return or
 /// Send sends it, and it is short enough to keep the calendar in view.

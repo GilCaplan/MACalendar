@@ -34,6 +34,7 @@ struct TranslateView: View {
     @State private var translated = ""
     @State private var translating = false
     @State private var sent = ""                    // the text the shown answer belongs to
+    @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
@@ -43,7 +44,7 @@ struct TranslateView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: mode) { _ in if !away { message = "" } }        // it was about the other one
-                choices
+                if mode == .document || !typing { choices }     // a small phone has no room for them over the keyboard
                 if mode == .document {
                     documents
                 } else {
@@ -55,6 +56,7 @@ struct TranslateView: View {
             }
             .padding(.horizontal)
             .navigationTitle("MACTranslate")
+            .navigationBarTitleDisplayMode(.inline)             // the large one lay over the switch once the keyboard was up
             .task { await loadOptions() }
             .task { await poll() }
             .task { await followText() }
@@ -335,6 +337,13 @@ struct TranslateView: View {
     private var textBox: some View {
         VStack(spacing: 8) {
             TextEditor(text: $input)
+                .focused($typing)
+                .toolbar {
+                    ToolbarItemGroup(placement: .keyboard) {
+                        Spacer()
+                        Button("Done") { typing = false }
+                    }
+                }
                 .environment(\.layoutDirection, Self.readsRTL(input) ? .rightToLeft : .leftToRight)
                 .frame(minHeight: 120)
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
@@ -356,6 +365,7 @@ struct TranslateView: View {
     }
 
     private func translateText() async {
+        typing = false
         translating = true
         sent = input
         let assertion = BackgroundAssertion()

@@ -31,6 +31,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+#: speech that could not be turned into words; the reason is in the log
+_NOT_HEARD = "I couldn't turn that recording into words. Try again, or type it."
+
 
 def load_config(path: str = "config.yaml") -> AppConfig:
     """config.yaml is local-only (gitignored); fall back to the example, then defaults (CI)."""
@@ -761,7 +764,8 @@ def create_app() -> Flask:
             stt = _get_stt()
             transcript = stt.transcribe(audio_np)
         except Exception as e:
-            return jsonify({"error": f"Transcription failed: {e}", "code": 500}), 500
+            logger.error("Transcription failed: %s", e)
+            return jsonify({"error": _NOT_HEARD, "code": 500}), 500
 
         if not transcript.strip():
             # a jsonify'd RESPONSE, not a dict: an unheard recording is not a
@@ -800,7 +804,8 @@ def create_app() -> Flask:
         try:
             transcript = _get_stt().transcribe(audio_np)
         except Exception as e:                      # noqa: BLE001
-            return jsonify({"error": f"Transcription failed: {e}", "code": 500}), 500
+            logger.error("Transcription failed: %s", e)
+            return jsonify({"error": _NOT_HEARD, "code": 500}), 500
         raw = (transcript or "").strip()
         if not raw:
             return jsonify({"text": "", "raw": "", "corrections": []})
@@ -899,7 +904,9 @@ def create_app() -> Flask:
             except Exception as e:  # never leave the stream hanging
                 logger.exception("Stream pipeline failed: %s", e)
                 trace.step(ERROR, "Failed", str(e), ok=False)
-                q.put({"type": "result", "message": f"Error: {e}", "actions": [], "refresh": "",
+                from assistant.exceptions import STTError
+                said_why = _NOT_HEARD if isinstance(e, STTError) else f"Error: {e}"
+                q.put({"type": "result", "message": said_why, "actions": [], "refresh": "",
                        "parse": "error", "trace": trace.to_list()})
             finally:
                 q.put(None)
