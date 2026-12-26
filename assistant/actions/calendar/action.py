@@ -412,6 +412,8 @@ class QueryScheduleAction(BaseAction):
             return questions.about_one(db, intent, target_date, last or target_date, day_label)
         if intent.about in questions.SAID:
             return questions.SAID[intent.about]
+        if intent.about in ("time", "holiday", "fast", "shabbat"):
+            return questions.clock_and_feasts(intent.about, max(target_date, today))
         if intent.about == "date":
             return f"{target_date:%A, %-d %B %Y}."
         events = db.get_events_between(target_date, last or target_date)

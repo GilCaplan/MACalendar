@@ -20,7 +20,11 @@ _AT_THE_START = re.compile(r"^\s*(?:(?:urgent(?:ly)?|important)\s*[:,]\s*|(?:urg
 
 WHAT_IS_DUE = re.compile(r"^\s*(?:(?:what|which|anything|is\s+anything|do\s+i\s+have\s+anything)\b(?:(?!\bdue\s+date\b).)*\bdue\b(?!\s+date))", re.I)
 TO_BUY = re.compile(r"^\s*what\s+(?:else\s+)?(?:do|should|must)\s+(?:i|we)\s+(?:still\s+)?(?:(?:need|have)\s+to\s+)?(?:buy|get\s+(?:from|at)\s+the\s+(?:shops?|store|supermarket|grocery\s+store))\b[^?]{0,20}[?.!]*$", re.I)
-ASKS = (WHAT_IS_DUE, TO_BUY)
+#: "do i have anything urgent" and "what did i finish today" read the calendar out (2026-12-26)
+URGENT = re.compile(r"^\s*(?:(?:what|which|show\s+me|give\s+me|list)\b[^?]{0,30}?|(?:do\s+i\s+have\s+|is\s+there\s+|have\s+i\s+got\s+)?(?:anything|something|any\s+(?:tasks?|to-?\s?dos?|things?)))\s+"
+                    r"(?:(?:is|are|that(?:'s|\s+is|\s+are))\s+)?(?:really\s+|very\s+|most\s+)?(?:urgent|important|high[\s-]+priority)(?:\s+(?:tasks?|to-?\s?dos?|things?))?(?:\s+(?:today|now|on\s+my\s+lists?|right\s+now))?\s*[?.!]*$", re.I)
+FINISHED = re.compile(r"^\s*(?:what|which\s+(?:tasks?|to-?\s?dos?))\s+(?:(?:tasks?|to-?\s?dos?)\s+)?(?:did|have)\s+i\s+(?:already\s+)?(?:finish(?:ed)?|complete[d]?|tick(?:ed)?\s+off|check(?:ed)?\s+off|get\s+done|got(?:ten)?\s+done)\b[^?]{0,30}[?.!]*$", re.I)
+ASKS = (WHAT_IS_DUE, TO_BUY, URGENT, FINISHED)
 
 
 def change(text: str, day: str | None) -> dict:
@@ -62,7 +66,10 @@ def asked(text: str, day: str | None, today: dt.date) -> dict:
     """The question's own fields."""
     if TO_BUY.match(text or ""):
         return {"tag": "groceries", "list_name": "all"}
-    if not WHAT_IS_DUE.match(text or ""):
+    if URGENT.match(text or ""):
+        return {"urgent": True, "list_name": "all"}
+    done = bool(FINISHED.match(text or ""))
+    if not done and not WHAT_IS_DUE.match(text or ""):
         return {}
     from assistant.intent.day_range import asked as days
     got = days(text, today)
@@ -76,5 +83,11 @@ def asked(text: str, day: str | None, today: dt.date) -> dict:
         start = today.replace(day=1)
         start = (start + dt.timedelta(days=32)).replace(day=1) if got["scope"].startswith("next") else start
         first, last = max(start, today).isoformat(), ((start + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)).isoformat()
+    if done:                                            # with no day said, this week so far
+        sunday = today - dt.timedelta(days=(today.weekday() + 1) % 7)
+        if re.search(r"\blast\s+week\b", text, re.I):
+            return {"finished": ((sunday - dt.timedelta(days=7)).isoformat(), (sunday - dt.timedelta(days=1)).isoformat()), "list_name": "all"}
+        one = today.isoformat() if re.search(r"\btoday\b", text, re.I) else day if not re.search(r"\bweek\b", text, re.I) else None
+        return {"finished": (one or sunday.isoformat(), one or today.isoformat()), "list_name": "all"}
     first = first or day or (today.isoformat() if re.search(r"\b(?:today|now|tonight)\b", text, re.I) else None)
     return {"due": (first or today.isoformat(), last or first or "9999-12-31"), "list_name": "all"}

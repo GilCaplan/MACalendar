@@ -145,6 +145,11 @@ class RuleParseResult:
 DIRECT_READERS = ("add_occasion",)
 
 
+#: "clear my calendar on monday": no event is named, and the day alone went to the model
+_A_DAY_CLEARED = re.compile(r"^\s*(?:(?:hey|ok|okay|please|can\s+you|could\s+you)[,\s]+)*(?:clear|cancel|delete|wipe|empty)\s+my\s+(?:(?:whole|entire)\s+)?(?:calendar|schedule|day)"
+                            r"(?:\s+(?:for|on)?\s*(?:(?:this|next)\s+)?(?:today|tomorrow|week|(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?:\s+(?:morning|afternoon|evening))?)?[\s.!]*$", re.I)
+
+
 def _occasion_reading(transcript: str) -> RuleParseResult | None:
     """The ``add_occasion`` intent for an occasion stated outright, else None."""
     from assistant.occasions.voice import read
@@ -2297,6 +2302,7 @@ _ROUTE_OVERRIDES = [
     (re.compile(r"^\s*do\s+i\s+have\b"), "query_schedule"),
     (re.compile(r"^\s*am\s+i\s+(?:free|busy|available)\b"), "query_schedule"),
     (_one_thing.OUT_OF_REACH, "query_schedule"),
+    (_one_thing.CLOCK_AND_FEASTS, "query_schedule"),
     (_one_thing._TIME_FOR, "query_schedule"),
     (_one_thing._DAY_EDGE, "query_schedule"),
     (_one_thing.WHO_OR_WHETHER, "query_schedule"),
@@ -4444,6 +4450,11 @@ class RuleBasedParser:
             intent = CalendarIntent(title=back["name"], date=_clock.today().isoformat(), start_time="09:00", end_time="10:00")
             return RuleParseResult(confidence=0.99, intents=[("create_event", intent)], missing_slots=[],
                                    raw_slots={"create_event": {"title": back["name"]}}, transcript=transcript)
+
+        if _A_DAY_CLEARED.match(transcript):             # refused there too: one event at a time
+            from assistant.actions.calendar.intent import DeleteEventIntent
+            return RuleParseResult(confidence=0.99, intents=[("delete_event", DeleteEventIntent(match_title="the whole day"))], missing_slots=[],
+                                   raw_slots={"delete_event": {"match_title": "the whole day"}}, transcript=transcript)
 
         # Phase 0: Preprocess + complexity gate
         normalized, should_skip, lead_minutes = _preprocess(transcript)

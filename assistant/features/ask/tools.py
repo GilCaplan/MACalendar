@@ -171,8 +171,10 @@ def workout_line(r: dict, whole: bool = False) -> str:
             + (_and(r, "skipped", "exercises", "notes") if whole else ""))
 
 
-def _long(minutes: int) -> str:
-    return f"{minutes // 60} h {minutes % 60} min ({minutes} minutes)"
+def _tracked(minutes: int) -> str:
+    """In hours alone: with the minutes beside them a model said "420 hours"."""
+    h, m = divmod(minutes, 60)
+    return " and ".join(f"{n} {unit}{'s' * (n != 1)}" for n, unit in ((h, "hour"), (m, "minute")) if n) or "nothing"
 
 
 def timer_line(r: dict, whole: bool = False) -> str:
@@ -456,7 +458,7 @@ def timer_totals(db, args: dict, today) -> dict:
         if said:
             row["notes"] = list(dict.fromkeys(said))[:5]
         rows.append(row)
-    return {**_capped(rows), "tracked_in_all": _long(sum(r["minutes"] for r in rows))}
+    return {**_capped(rows), "tracked_in_all": _tracked(sum(r["minutes"] for r in rows))}
 
 
 def assignments(db, args: dict, today) -> dict:
@@ -1010,7 +1012,7 @@ def _also_said(db, a: Also, span, today, whole: bool = False) -> list[str]:
     line = (lambda r: a.line(r, whole=True)) if whole and a.tab in ("workout", "timer") else a.line      # the sets, and what was earned
     said = _rows_said(f"{a.about}, {days_said(start, end)}", rows, line)
     if a.tab == "timer" and len(rows) > 1:              # added up here: a model put the money in with the minutes
-        said.append(f"- all of them together: {_long(sum(r['minutes'] for r in rows))}")
+        said.append(f"- all of them together: {_tracked(sum(r['minutes'] for r in rows))}")
     return said
 
 

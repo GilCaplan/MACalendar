@@ -95,6 +95,14 @@ _AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|sev
 from assistant.intent.amounts import AMOUNT as _AMOUNT
 
 _FRAME_REPAIRS = [
+    (re.compile(r"^\s*((?:please\s+)?)bump\s+(?!into\b|up\b|.*\bpriority\b)(?=\S.*\s(?:to|by|until|till)\s)", re.I), r"\1move "),
+    # "put the dentist at 10 on monday not 9" booked a "dentist not 9" (2026-12-26)
+    (re.compile(rf"^\s*(?:please\s+)?(?:put|have|make)\s+((?:the|my)\s+\S+(?:\s+\S+){{0,3}}?)\s+(?:at\s+)?(\d[\d:]*(?:\s?[ap]m)?)(\s+(?:on\s+)?{_A_DAY})?,?\s+(?:and\s+)?(?:not|instead\s+of|rather\s+than)\s+(?:at\s+)?\d[\d:]*(?:\s?[ap]m)?[\s.!]*$", re.I),
+     lambda m: f"move {m[1]}{m[3] or ''} to {m[2]}"),
+    (re.compile(r"^\s*(?:please\s+)?(?:extend|stretch)\s+((?:the\s+|my\s+)?\S+(?:\s+\S+){0,3}?)\s+(?:until|till|to)\s+(\d[\d:]*(?:\s?[ap]m)?|noon)[\s.!]*$", re.I), r"make \1 end at \2"),
+    (re.compile(r"^\s*remind\s+me\s+((?:on\s+(?:my|the)\s+way\s+(?:home|to\s+work|back)|when\s+i(?:'m|\s+am|\s+get)\s+(?:home|to\s+work|back|at\s+work)))\s*,?\s+to\s+(\S.*?)[\s.!]*$", re.I), r"remind me to \2 \1"),
+    # "delete physio and delete yoga": one verb for both, as "delete physio and yoga" is read
+    (re.compile(r"^(\s*(?:please\s+)?(delete|cancel|remove)\s+(?!.*\b(?:day|today|tonight|tomorrow|week|\w+day|list|from|at|on)\b)\S+(?:\s+\S+){0,3}?)\s*,?\s+and\s+(?:then\s+)?\2\s+(?=\S+(?:\s+\S+){0,3}[\s.!]*$)", re.I), r"\1 and "),
     # the arrival is the end: "flight at 6:40am landing 11:05" ended after an hour (2026-12-26)
     (re.compile(r"\b(?:at\s+|from\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I), r"from \1 to \2"),
     (re.compile(r"^\s*(train|bus|ferry)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
@@ -180,7 +188,7 @@ _FRAME_REPAIRS = [
     (re.compile(rf"^\s*(?:please\s+)?(?:free\s+up|clear)\s+(?:my\s+)?((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)[\s.!]*$", re.I), r"clear my calendar \1"),
     # "dinner on tuesday around 7" was at 7, and called "dinner around 7" (2026-12-26)
     (re.compile(rf"(?<!\w)(?<!^remind me )(?:at\s+)?(?:(?:a)?round|roughly|approximately|about)\s+(?P<at>\d{{1,2}}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?|noon|midnight)(?=\s*(?:$|[,.;!]|(?:on\s+)?{_A_DAY}\b|(?:in|with|for)\s))", re.I),
-     lambda m: f"at {m['at']}" if not re.match(r"\s*(?:what|when|who|where|which|how|am|is|are|do|does|did|will)\b", m.string, re.I) else m[0]),
+     lambda m: f"at {m['at']}" if re.match(r"\s*(?:what\s+(?:do\s+i\s+have|am\s+i\s+doing)|what(?:'s|\s+is)\s+on|do\s+i\s+have|am\s+i\s+(?:free|busy))\b", m.string, re.I) or not re.match(r"\s*(?:what|when|who|where|which|how|am|is|are|do|does|did|will)\b", m.string, re.I) else m[0]),
     # "can you put something in for tuesday evening, dinner with noa": the something is what comes after
     (re.compile(rf"^\s*(?:(?:can|could)\s+you\s+|please\s+)?(?:put|add|book)\s+(?:something|an?\s+(?:event|appointment))\s+(?:in\s+)?(?:for|on)\s+(?P<when>(?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?(?:\s+at\s+[\w:]+(?:\s?[ap]m)?)?)\s*[,:]\s*(?P<what>[^\d,:][^,:]*?)(?:\s*,\s*(?P<at>at\s+[^,]+))?[\s.!?]*$", re.I),
      lambda m: f"add {m['what']} on {re.sub('^on ', '', m['when'], flags=re.I)}{' ' + m['at'] if m['at'] else ''}".replace("on tomorrow", "tomorrow").replace("on today", "today").replace("on tonight", "tonight")),
