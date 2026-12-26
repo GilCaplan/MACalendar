@@ -117,6 +117,7 @@ def _rule_passed_clock_means_tomorrow(state, item, intent, now) -> None:
         # 9am", said on a Sunday after 9, onto a Monday. Found when an item
         # built without its spoken words reached here (a test, 2026-09-27 at
         # 10:39 on a Sunday) — the words would have stopped it in production.
+        _series_from_the_next_one(state, item, intent, now)
         return
     # THE SPOKEN WORDS, not the item's time field (2026-09-24). Segmentation's
     # contract writes a DATE FLOOR into every item with a clock and no day —
@@ -142,6 +143,28 @@ def _rule_passed_clock_means_tomorrow(state, item, intent, now) -> None:
         state.add_fix("validate", "passed_clock_tomorrow", d, bump,
                       note=f"{st[:5]} had already passed at {now:%H:%M}")
         intent.date = bump
+
+
+def _series_from_the_next_one(state, item, intent, now) -> None:
+    """"Pills at 8 every morning", said at 19:00, began at 8 that morning (2026-12-26). With
+    its hour said and gone by, a daily or weekly series starts on the next day it names."""
+    from assistant.common.wordlists import WEEKDAYS
+    said = (getattr(item, "source", "") or "").strip() or f"{item.time or ''} {item.text or ''}"
+    if (intent.start_time[:5] >= f"{now:%H:%M}" or not re.search(r"\d|\b(?:noon|half|quarter|o'?clock)\b", said)
+            or re.search(r"\b(?:today|tonight|now|start(?:s|ing)?|from)\b", said, re.I)):
+        return
+    names = {str(d).lower() for d in getattr(intent, "recur_days", None) or []} or {WEEKDAYS[now.weekday()]}
+    ahead = {"daily": 1, "weekly": next((n for n in range(1, 8) if WEEKDAYS[(now.weekday() + n) % 7] in names), 7)}.get(intent.recurrence)
+    if ahead:
+        from assistant import observance
+        first = now.date() + _dt.timedelta(days=ahead)
+        while intent.recurrence == "daily" and observance.is_enabled() and observance.kept_off(first):
+            first += _dt.timedelta(days=1)                 # begun on a Shabbat it would keep every one of them
+        day = first.isoformat()
+        if intent.date < (getattr(intent, "recur_until", None) or "9") < day:
+            return                                         # "every day this week", said at its end
+        state.add_fix("validate", "series_from_the_next_one", intent.date, day, note=f"{intent.start_time[:5]} had already passed")
+        intent.date = day
 
 
 def _rule_now_means_now(state, intent, transcript) -> None:

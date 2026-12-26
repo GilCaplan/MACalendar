@@ -185,10 +185,42 @@ def test_what_cannot_be_added_to_an_event_makes_nothing(say, fresh_calendar, sai
     ("move yoga to 5 and piano at 6 on monday", None), ("am I free at 3 and at 5 tomorrow", None), ("lunch at 1 today and gym at 5 on monday", None),
     ("put 30 minutes of reading on my calendar tomorrow at 9pm", "add reading for 30 minutes tomorrow at 9pm"),
     ("change physio's location to Main Street", "change the location of physio to Main Street"),
+    ("physio is at 4 now", "move physio to 4"), ("start physio at 3:30 instead", "move physio to 3:30"), ("the store is at 4 king street", None),
+    ("yoga will be an hour and a half on tuesday", "make yoga on tuesday an hour and a half long"), ("change yoga to 7pm every week", "move every yoga to 7pm"),
+    ("am I seeing Maya this week", "do I have a meeting with Maya this week"), ("am I seeing anyone this week", None), ("when do I land in Lisbon", "when does my flight to Lisbon end"),
     ("change the location to Main Street", None), ("what's left to do today", "what do I have to do today")])
 def test_said_the_way_it_is_read(said, want):
     from assistant.engine.ingest.repair import repair_command_frames
     assert repair_command_frames(said) == (want or said)
+
+
+def test_a_series_begins_at_an_hour_still_to_come(monkeypatch):
+    """Said on a Friday at 19:00, "pills at 8 every morning" began that morning; not on the Shabbat after either."""
+    import datetime as dt
+    from types import SimpleNamespace
+
+    from assistant import observance
+    from assistant.engine.decompose_validate.object_rules import _series_from_the_next_one
+    monkeypatch.setattr(observance, "is_enabled", lambda: True)
+    monkeypatch.setattr(observance, "kept_off", lambda d, *_a: d.weekday() == 5)
+
+    def first(said, cadence, start, days=()):
+        one = SimpleNamespace(date="2026-12-25", start_time=start, recurrence=cadence, recur_days=list(days))
+        _series_from_the_next_one(SimpleNamespace(add_fix=lambda *a, **k: None), SimpleNamespace(source=said, time="", text=""), one, dt.datetime(2026, 12, 25, 19))
+        return one.date
+    assert first("pills at 8 every morning", "daily", "08:00") == "2026-12-27"
+    assert first("gym every friday at 5pm", "weekly", "17:00") == "2027-01-01"
+    assert first("yoga every tuesday and friday at 7am", "weekly", "07:00", ["tuesday", "friday"]) == "2026-12-29"
+    assert first("gym every friday at 9pm", "weekly", "21:00") == first("water the plants every friday", "weekly", "09:00") == "2026-12-25"
+    assert first("gym every friday at 5pm starting today", "weekly", "17:00") == "2026-12-25"
+
+
+def test_said_to_be_off_it_is_cancelled(say, fresh_calendar):
+    for one in ("add dinner with Tomas on monday at 8", "add yoga on monday at 6"):
+        say(one)
+    assert name_it("yoga's off on monday") == "cancel yoga on monday" and name_it("the light is off") == "the light is off"
+    say("dinner with Tomas is off")
+    assert not fresh_calendar.search_events("dinner") and fresh_calendar.search_events("yoga")
 
 
 def test_names_keep_the_capitals_they_were_said_with(say, fresh_calendar):

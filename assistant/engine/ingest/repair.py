@@ -251,12 +251,20 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*is\s+((?:the\s+|my\s+|our\s+)?(?!(?:it|that|this|there)\b)\S+(?:\s+\S+){0,3}?)\s+still\s+(?:on|happening|going\s+ahead)[\s?.!]*$", re.I), r"when is \1"),
     # "what's left to do today" told the events only, and there were to-dos due (2026-12-26)
     (re.compile(r"^\s*what(?:'s|\s+is|\s+do\s+i\s+have)?\s+(?:still\s+)?(?:left\s+(?:for\s+me\s+)?to\s+do|(?:needs?|has|have)\s+(?:to\s+be\s+done|doing))\s+(today|tomorrow|this\s+week)[\s?.!]*$", re.I), r"what do I have to do \1"),
+    # "physio is at 4 now" booked "physio is" (2026-12-26)
+    (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+at\s+({_DIGIT_HOUR})\s+(?:now|instead)[\s.!]*$", re.I), r"move \1 to \2"),
+    (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+({_AMOUNT})(?:\s+long)?\s+((?:on\s+)?{_A_DAY})[\s.!]*$", re.I), r"make \1 \3 \2 long"),
+    (re.compile(rf"^\s*(?:change|move|shift)\s+(?!(?:every|all|each)\b)(?:(?:the|my)\s+)?([^,;:.?!]+?)\s+to\s+({_DIGIT_HOUR})\s+(?:every|each)\s+(?:week|time|day)[\s.!]*$", re.I), r"move every \1 to \2"),
+    # asked about somebody, it told the whole week; "when do I land" told today
+    (re.compile(r"^\s*is\s+there\s+(?=(?:a|an|any)\s+(?:meeting|event|call|lunch|dinner|appointment)s?\s+with\s)", re.I), "do I have "),
+    (re.compile(r"^\s*am\s+i\s+(?:seeing|meeting)\s+(?!(?:any|some|every|no)(?:one|body)\b)(?=\w)", re.I), "do I have a meeting with "),
+    (re.compile(r"^\s*when\s+do(?:es)?\s+(?:i|we|my\s+(?:flight|plane))\s+land(?:\s+(?:in|at)\s+([\w ]+?))?[\s?.!]*$", re.I), lambda m: f"when does my flight{f' to {m[1]}' if m[1] else ''} end"),
     # one day after two timed things is the day of both: the first was put on another (2026-12-26)
     (re.compile(rf"^\s*((?:(?:add|book|schedule|put)\s+)?(?!{_ASKS})(?:(?!\b(?:and|{_A_DAY}|every|by|to|until|till|from)\b)[^,;:.?!])+?\s+at\s+{_DIGIT_HOUR})\s+and\s+((?:(?!\b(?:and|{_A_DAY}|every|by|to|until|till|from)\b)[^,;:.?!])+?\s+at\s+{_DIGIT_HOUR})\s+((?:on\s+)?{_A_DAY})[\s.!]*$", re.I), r"\1 \3 and \2 \3"),
     # "change the dinner place to Cafe Birch" looked for an event called "dinner place" (2026-12-26)
     (re.compile(r"^\s*(?:please\s+)?(?:change|set|update)\s+(?:(?:the|my)\s+)?(?!(?:the|my|its|location|place|address|venue)\b)([\w' ]+?)(?:'s)?\s+(?:place|location|address|venue)\s+to\s+(?=\S)", re.I), r"change the location of \1 to "),
     (re.compile(rf"^\s*((?:am\s+i|are\s+we)\s+(?:free|available))\s+for\s+(lunch|dinner)\s+(?=(?:on\s+)?{_A_DAY}[\s?.!]*$)", re.I), lambda m: f"{m[1]} at {'1pm' if m[2].lower() == 'lunch' else '7pm'} "),
-    (re.compile(r"^\s*start\s+((?:the|my|our)\s+\S+(?:\s+\S+){0,3}?)\s+at\s+(\d[\d:]*(?:\s?[ap]m)?)\s+instead[\s.!]*$", re.I), r"move \1 to \2"),
+    (re.compile(r"^\s*start\s+((?:(?:the|my|our)\s+)?\S+(?:\s+\S+){0,3}?)\s+at\s+(\d[\d:]*(?:\s?[ap]m)?)\s+instead[\s.!]*$", re.I), r"move \1 to \2"),
     (re.compile(r"^\s*(?:please\s+)?(?:make\s+(?:me\s+)?(?:a\s+)?|start\s+a\s+)?(?:new\s+)?list\s+(?=(?:called|named)\s+\S)", re.I), "create a new list "),
     # "instead" was kept in the name, and a delay changed nothing
     (re.compile(r"^(\s*(?:please\s+)?(?:cancel|delete|remove|drop|skip)\b.*?\band\s+(?:then\s+)?(?:book|set\s+up|add|schedule|plan|make)\b.*?)\s+instead[\s.!]*$", re.I), r"\1"),
