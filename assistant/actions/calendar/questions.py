@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 
 from assistant import clock as _clock
 
@@ -31,6 +32,17 @@ def _until(ev: dict) -> str:
     return ev["end_time"] if ev["end_time"] > ev["start_time"] else "24:00"        # past midnight
 
 
+def _a_to_do(db, name: str) -> str:
+    """"When is the report due": a to-do's day, when no event has the name."""
+    name = name.lower().removesuffix(" due").strip()
+    found = [t for t in db.get_todos() if name and re.search(rf"\b{re.escape(name)}\b", t["title"].lower())]
+    if not (one := min(found, key=lambda t: (bool(t.get("completed")), t.get("due_date") or "9999"), default=None)):
+        return ""
+    if one.get("completed"):
+        return f"{one['title']} is done."
+    return f"{one['title']} is due {_day(one['due_date'])}." if one.get("due_date") else f"{one['title']} has no due date."
+
+
 def about_one(db, intent, first: dt.date, last: dt.date, label: str) -> str:
     """The event `intent.title` names. `first`..`last` counts only when days were said."""
     from assistant.actions.calendar.action import _find_event, _fmt_time
@@ -39,6 +51,8 @@ def about_one(db, intent, first: dt.date, last: dt.date, label: str) -> str:
     one = _find_event(db, name, intent.date if not intent.last else None)
     if one is None and said_days:
         one = _find_event(db, name, None)
+    if one is None and about == "when" and (told := _a_to_do(db, name)):
+        return told
     if one is None:
         return f"No, there's no {name} on your calendar." if about == "any" else f"I couldn't find an event called '{name}'."
     now = _clock.now().strftime("%Y-%m-%d %H:%M")

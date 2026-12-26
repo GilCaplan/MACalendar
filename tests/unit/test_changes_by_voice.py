@@ -491,3 +491,36 @@ def test_the_first_and_the_last_of_a_day_are_found_by_their_place(say, fresh_cal
     assert "yoga" in say("cancel my next meeting") and _at(fresh_calendar, "yoga")          # named: nothing says it is a meeting
     say("delete my first event on tuesday")
     assert not _at(fresh_calendar, "yoga") and _at(fresh_calendar, "piano")
+
+
+@pytest.mark.parametrize("words, title, days", [
+    ("staff meeting on the 1st and 15th at 9am", "staff meeting", ["2027-01-01", "2027-01-15"]),           # "staff meeting and 15th"
+    ("staff meeting on march 5th and 12th at 9am", "staff meeting", ["2027-03-05", "2027-03-12"]),
+    ("staff meeting on the 3rd and 10th of february at 2pm", "staff meeting", ["2027-02-03", "2027-02-10"])])
+def test_two_dates_share_their_month(say, fresh_calendar, words, title, days):
+    say(words)
+    assert [d for d, *_ in _at(fresh_calendar, title)] == days and {e["title"] for e in fresh_calendar.search_events(title)} == {title}
+
+
+def test_every_guest_is_kept_and_no_model_is_needed(say, fresh_calendar):
+    say("lunch with mom and dad on sunday at 1pm")
+    say("dinner with Dana, Rowan and Sam on monday at 7pm")
+    assert fresh_calendar.search_events("lunch")[0]["attendees"].lower() == "mom, dad"
+    assert fresh_calendar.search_events("dinner")[0]["attendees"].lower() == "dana, rowan, sam"
+
+
+def test_a_to_do_is_asked_for_by_its_day(tasks):
+    tasks("make water the plants due on sunday")
+    assert tasks("when is the plants due")[0] == "Water the plants is due on Sunday, Dec 27, 2026."
+
+
+@pytest.mark.parametrize("words, title, at", [
+    ("gym at ten to six on sunday", "gym", ("2026-12-27", "17:50", "18:50")),                       # was 17:50 to 21:50
+    ("sales call at five past nine on sunday", "sales call", ("2026-12-27", "09:05", "10:05")),     # a to-do, "sales call past nine"
+    ("review with Riley at half nine on sunday", "review with riley", ("2026-12-27", "09:30", "10:30")),
+    ("gym on sunday at twenty five past seven", "gym", ("2026-12-27", "19:25", "20:25")),
+    ("meeting from five to six on sunday", "meeting", ("2026-12-27", "17:00", "18:00")),            # the hours between
+    ("walk half a mile on sunday at 5", "walk half a mile", ("2026-12-27", "17:00", "18:00"))])
+def test_minutes_said_in_words(say, fresh_calendar, words, title, at):
+    say(words)
+    assert _at(fresh_calendar, title) == [at] and fresh_calendar.search_events(title)[0]["title"] == title
