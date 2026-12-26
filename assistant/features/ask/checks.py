@@ -25,6 +25,18 @@ CLAIM = re.compile(r"\bI(?:'ve|\u2019ve| have)?\s+(?:just\s+|already\s+)?(?:prop
                     r"scheduled|rescheduled|created|deleted|cancell?ed|removed|changed|updated)\b", re.I)
 CLAIMED = ("You said a change was offered, but you did not call propose, so there is nothing to confirm. "
             "If they asked for a change, call propose now. If they did not, answer again without saying so.")
+#: no claim after "I'm allergic to nuts", but one after "we're not doing the planning"
+NOTED = re.compile(r"\bI(?:'ve|\u2019ve| have|'ll|\u2019ll| will)?\s+(?:just\s+)?(?:noted?|made a note|taken note|make a note|mark(?:ed)?)\b", re.I)
+OFF = ("(They are calling something off. If it is in their data, call propose with \"cancel\" and its name. "
+       "If it is not there, say you find nothing by that name.)")
+ANOTHER = ("Not offered: that is not the thing they named. If nothing in the data has the name they said, tell them you can't "
+           "find it, naming it as they did, and call propose for nothing else.")
+#: it looked and found nothing to move: no button to move it is put under that
+NOT_THERE = re.compile(r"\b(?:(?:can't|can\u2019t|cannot|couldn't|couldn\u2019t|could not|don't|don\u2019t|do not|didn't|didn\u2019t|did not) (?:find|see)|"
+                       r"(?:there (?:is|are)|there's) no|nothing (?:called|by that name))\b", re.I)
+#: an event's fields copied behind its name: "delete Piano lesson (at Room 4; category Personal)"
+FIELDS = re.compile(r"\s*\((?:at|with|category|reminder|to-do|notes:) [^()]*\)$")
+BY_ITS_NAME = "What you offered is not called what they said: say its own name, and ask whether that is the one."
 TIMES = re.compile(r"\b(\d{1,2}):(\d\d)\b(?:\s*([ap])\.?m\b)?|\b(\d{1,2})\s*([ap])\.?m\b", re.I)
 UNREAD = ("Your answer says {}, which is in none of the data and not in what they said. Look again at the data "
            "and write the whole answer again with the right times. If you worked it out from what is there, keep it.")

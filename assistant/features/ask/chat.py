@@ -406,6 +406,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
     messages = [{"role": "system", "content": system_prompt(plain, now, data)}, *_facts.history(store, cid)]
     if world:
         near = "(This is not about their data: answer it from what you know, and end with SHOW nothing.)"
+    if off := _words.called_off(asked):
+        near += "\n" + _checks.OFF
     short = "; ".join(f"{k} = {v}" for k, v in _tools.shorthand(f"{asked}\n{near}\n{data}").items())
     near = "\n\n".join(x for x in (told, near, short and f"Shorthand they use: {short}.") if x)
     if s["tongue"] != "same" or not _tongue.is_english(asked):
@@ -441,7 +443,7 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
             offered = []                           # it said nothing at all: once more, with nothing to call
             continue
         if not calls:
-            wrong = _checks.CLAIMED if not proposals and _checks.CLAIM.search(text) else ""
+            wrong = _checks.CLAIMED if not proposals and (_checks.CLAIM.search(text) or off and _checks.NOTED.search(text)) else ""
             strange = [] if wrong else _checks.unread(text, messages)
             kind = "claim" if wrong else "times" if strange else ""
             if wrong and ("claim" in checked or last):
@@ -468,12 +470,15 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
                 except ValueError:
                     args = {}
             if name == "propose":
-                command = " ".join(str(args.get("command") or "").split())[:200]
-                if command:
+                command = _checks.FIELDS.sub("", " ".join(str(args.get("command") or "").split()))[:200]
+                other = _words.another(command, asked, [near, *(str(m["content"] or "") for m in messages if m["role"] != "user")])
+                wrong = other == "wrong"
+                if command and not wrong:
                     proposals.append(command)
                     doing.step("Offering a change", "look", f"For you to confirm: {command}")
-                result = _facts.OFFERED if command else {"error": "command is empty"}
-                steps.append({"tool": "propose", "args": {"command": command}})
+                result = {"error": _checks.ANOTHER if wrong else "command is empty"} if wrong or not command else \
+                    {**_facts.OFFERED, "note": _checks.BY_ITS_NAME} if other else _facts.OFFERED
+                steps.append({"tool": "propose", "args": {"command": command}, **({"error": result["error"]} if wrong else {})})
             else:
                 if name in _tools.TOOLS and isinstance(args, dict):
                     name, args = _words.as_asked(name, args, _tools.TOOLS[name].takes, whole, now.date())
@@ -493,7 +498,8 @@ def _write(store, db, cid: str, tid: int, cfg, s: dict, model: str, doing: Progr
         say = "Thinking about what it found"
     if _checks.recites(text, messages[0]["content"]):
         text = PRIVATE
-    if not proposals and text != PRIVATE and (asked_change := _words.change_asked(asked, now.date())):
+    if not proposals and text != PRIVATE and (asked_change := _words.change_asked(asked, now.date())) \
+            and not (_words.named_to_go(asked_change) and _checks.NOT_THERE.search(text)):
         proposals.append(asked_change)             # they asked for it and the model only said so (T35 lab)
         doing.step("Offering a change", "look", f"For you to confirm: {asked_change}")
         text = text.replace("\n\n" + _checks.NOT_OFFERED, "")

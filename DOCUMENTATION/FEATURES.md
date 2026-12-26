@@ -1981,6 +1981,9 @@ long, where, who, its category, how it repeats, its notes.
 **Shorthand**: a word in your vocabulary with a meaning (Settings ▸ Vocabulary) is found by
 either spelling, the short one or the full one, and the model is told what it stands for
 (`VocabStore.shorthand_in`). Titles and questions are never rewritten.
+**An offered change is for the thing you named**: asked to delete "my call with Maya", it never offers
+to delete another call; "we're not doing the planning" is offered as a cancel, not only noted; and a
+question about two weeks ("this week, and last week?") reads each apart with its own count (`question.py`).
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.

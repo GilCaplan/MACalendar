@@ -256,6 +256,8 @@ def counted(text: str, card: dict | None, question: str) -> str:
     """The number of events is the list's: a model said 7 above a list of 9 (2026-12-26)."""
     if not card or card["kind"] != "events" or not _HOW_MANY.search(question):
         return text
+    if _tools.spans_in(question, _dt.date.today()):        # "this month and next month": the list holds both together
+        return text
     told = re.search(r"\b(\d+)\s+(?:\w+\s+)?events?\b", text)
     return said(None, card) if told and told[1] != card["count"].split()[0] else text
 
