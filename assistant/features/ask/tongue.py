@@ -280,12 +280,23 @@ def into(cfg, s: dict, asked: str, model: str, call, have=None, blocked=None):
     return lambda text, names: translated(cfg, by, call, text, names, *goal)
 
 
+_SHORT_MONTH = re.compile(r"\b(\d{1,2}) (Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b")
+_SHORT_DAY = re.compile(r"\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?= \d)")
+
+
+def _in_full(text: str) -> str:
+    """The app's own short sentence, spelt out: "9 events, 27 Dec to 2 Jan" lost its months in Hebrew (2026-12-26)."""
+    text = _SHORT_MONTH.sub(lambda m: f"{m[1]} {next(x for x in _MONTHS if x.startswith(m[2].lower())).title()}", text)
+    text = _SHORT_DAY.sub(lambda m: next(x for x in _DAYS if x.startswith(m[1].lower())).title(), text)
+    return re.sub(r"^(\d+) (events?|to-dos?|free times?),", lambda m: f"There {'is' if m[1] == '1' else 'are'} {m[1]} {m[2]},", text)
+
+
 def translated(cfg, model: str, call, text: str, names, language: str, script: str) -> str:
     """The answer in `language` around its names, times and numbers (`tongue`;
     for Hebrew its days too), in one call, tried once more afresh told what was
     wrong; "" when it never comes out right, and then the English stays."""
     he = script == "hebrew" and language == "Hebrew"
-    marked, kept = lock(text, names, days=he)
+    marked, kept = lock(_in_full(text), names, days=he)
     if he:
         system = ASK_HEBREW if kept else ASK_HEBREW_PLAIN
     else:
@@ -314,7 +325,7 @@ def names_in(found: list, card) -> list[str]:
         for r in result.get("rows") or []:
             out += [str(r.get(k)) for k in ("title", "timer", "what", "first", "second", "list", "calendar", "tag") if r.get(k)]
             out += [str(x) for x in (r.get("tags") or []) if x]
-    for g in (card or {}).get("groups") or []:
+    for g in (card or {}).get("groups") or [] if (card or {}).get("kind") != "free" else []:       # its rows are called "Free"
         out += [str(x) for x in g.get("tags") or [] if x]
         out += [str(r.get("title")) for r in g.get("rows") or [] if r.get("title")]
     return list(dict.fromkeys(out))

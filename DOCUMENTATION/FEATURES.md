@@ -1988,7 +1988,7 @@ either spelling, the short one or the full one, and the model is told what it st
 to delete another call; "we're not doing the planning" is offered as a cancel, not only noted; and a
 question about two weeks ("this week, and last week?") reads each apart with its own count (`question.py`).
 An offer is one command, as the engine reads it: a swap is two moves, and a question asked with it is answered, not
-put in the command. "When is my next free evening?" is worked out from the calendar.
+put in the command. It keeps the hour you said, and "make it 2" is offered as the whole command. "When is my next free evening?" is worked out from the calendar.
 **Slash commands** (`commands.py`): `/action`, `/event` and `/task` go to the engine
 as typed text; `/today`, `/free`, `/find` and the like are answered by code, with
 no model; `/help` is shown and never reaches the model.

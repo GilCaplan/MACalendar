@@ -914,6 +914,8 @@ def at_the_time(db, question: str, today) -> list[str]:
     span = days_in(question, today)
     at = next((t for t in times(question) if t < "24" and t[3:] < "60"), "")
     q = question.lower()
+    if not at and (bare := re.search(r"\bat (\d{1,2})\b(?!\s*(?:[:.]\d|[ap]\.?m))", q)) and 1 <= (h := int(bare[1])) <= 12:
+        at = f"{h + 12 if h < 8 else h:02d}:00"             # "at 3" is the afternoon's, as the engine reads it
     hits = lambda r: sum(len(w) > 2 and w not in _PLAIN and bool(re.search(rf"\b{re.escape(w)}", q))                   # noqa: E731
                          for w in re.findall(r"\w+", r["title"].lower()))
     moving = [r for r in _event_rows(db, today, today + _dt.timedelta(days=60), "") if not all_day(r) and r["start"] and r["end"] and hits(r)] \
@@ -1054,6 +1056,8 @@ def asked_also(db, tabs: dict, question: str, today, seen: list) -> list[str]:
     only, a small model said it had no candle lighting times and "you trained
     twice" of five. A tab that is off is said to be off: it made up the hours."""
     out: list[str] = _free_parts(db, tabs, question, today)
+    if tabs.get("calendar", True):
+        out += at_the_time(db, question, today)
     for a in ALSO:
         if not _asks_about(db, a, question):
             continue
@@ -1116,8 +1120,6 @@ def glance(db, tabs: dict, today, seen: list | None = None, question: str = "") 
             f"{a['day']} {a['date']}: {a['title']} {a['start']}-{a['end']} and {b['title']} {b['start']}-{b['end']}"
             for a, b in both[:GLANCE_CLASHES]) or "none") + (f"; and {len(both) - GLANCE_CLASHES} more (ask clashes)"
                                                            if len(both) > GLANCE_CLASHES else ""))
-        if question:
-            lines += at_the_time(db, question, today)
         near = named_in(db, question, today) if question else []
         if near:
             seen.append("Found by name, a year either way: " + "; ".join(near[:3]))
