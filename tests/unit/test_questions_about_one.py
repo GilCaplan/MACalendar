@@ -134,3 +134,17 @@ def test_what_no_event_should_be_called(words, refused):
 
 def test_this_or_that_is_a_question(ask):
     assert ask("is my piano at 3 or 4").startswith("Piano lesson is on Sunday, Dec 27, 2026, at 4 PM")
+
+
+@pytest.mark.parametrize("said, read", [
+    ("put me down for yoga on monday at 7", "add yoga on monday at 7"), ("move physio to the same time on tuesday", "move physio to tuesday"),
+    ("the kickoff will be half an hour longer", "make the kickoff half an hour longer"),
+    ("i need two hours for the report on sunday morning", "block two hours for the report on sunday morning"),
+    ("i need an hour with sam on monday", "add meeting with sam for an hour on monday"),
+    ("every first of the month pay the rent", "pay the rent on the 1st of every month"),
+    ("pay the rent every month on the 15th", "pay the rent on the 15th of every month"),
+    ("team lunch every month on the first monday", "team lunch every month on the first monday"),
+    ("i need two hours of sleep", "i need two hours of sleep")])
+def test_asked_for_in_other_words(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read

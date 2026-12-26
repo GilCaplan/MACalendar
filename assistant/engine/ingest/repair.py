@@ -111,6 +111,12 @@ _FRAME_REPAIRS = [
     # "reading" and "walk" begin a question or a command, and were no name for anything
     (re.compile(rf"^\s*reading\s+(?=(?:on\s+|at\s+\d|for\s+{_AMOUNT}|{_A_DAY}))", re.I), "add reading "),
     (re.compile(rf"^\s*(?!{_ASKS})([a-z]+)\s+in\s+({_AMOUNT})[\s.!]*$", re.I), r"add \1 in \2"),
+    # said another way (2026-12-26): "down for yoga", "for the report" were names, and the rent was paid once
+    (re.compile(r"^\s*(?:please\s+)?put\s+me\s+down\s+for\s+(?!\d)(?=\S)", re.I), "add "),
+    (re.compile(rf"\bto\s+the\s+same\s+time\s+(?:on\s+)?(?={_A_DAY})", re.I), "to "),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,4}}?)\s+(?:will|is\s+going\s+to|needs\s+to)\s+be\s+({_AMOUNT})\s+(longer|shorter)[\s.!]*$", re.I), r"make \1 \2 \3"),
+    (re.compile(rf"^\s*(?:i|we)\s+need\s+({_AMOUNT})\s+for\s+(\S.*?\s(?:on\s+)?{_A_DAY}\b.*)$", re.I), r"block \1 for \2"),
+    (re.compile(rf"^\s*(?:i|we)\s+need\s+({_AMOUNT})\s+with\s+(\S.*?)\s+((?:on\s+)?{_A_DAY}\b.*)$", re.I), r"add meeting with \2 for \1 \3"),
     (re.compile(r"\b(?:rewind|remine|rewined|reminde)\s+(?:me|mee|mi|mitt|meet)\s+to\b"
                 r"(?!\s+(?:the|a|an|my|that|this|it|here|there)\b)", re.I),
      "remind me to"),
@@ -480,6 +486,10 @@ def _that_day(text: str) -> str:
     return text[:m.start()] + ("on " if day.endswith("day") and day != "today" else "") + named[0] + text[m.end():]
 
 
+_NTH = r"(?:first|second|third|fourth|fifth|tenth|fifteenth|twentieth|\d{1,2}(?:st|nd|rd|th))"
+_NTH_OF_EACH = re.compile(rf"\b(?:on\s+)?(?:(?:every|each)\s+(?P<a>{_NTH})\s+(?:day\s+)?of\s+(?:the|each|every)\s+month|(?:every|each)\s+month\s+on\s+the\s+(?P<b>{_NTH})(?!\s+(?:sun|mon|tue|wed|thu|fri|sat|week|day)))\b", re.I)
+
+
 def repair_command_frames(text: str) -> str:
     """Put a misheard command frame back. Generic, deterministic, no vocabulary."""
     out = text or ""
@@ -489,6 +499,9 @@ def repair_command_frames(text: str) -> str:
     # "the FIRST of every month" as the number every date reader knows
     out = re.sub(r"\b(first|second|third|fourth|fifth|tenth|fifteenth|twentieth)(?=\s+(?:day\s+)?of\s+(?:every|each|the|next)\s+month\b)",
                  lambda m: _ORDINALS[m[1].lower()], out, flags=re.I)
+    # "every 1st of the month pay the rent", "every month on the 1st": the shape the date readers know
+    out = _NTH_OF_EACH.sub(lambda m: f"on the {_ORDINALS.get((m['a'] or m['b']).lower(), m['a'] or m['b'])} of every month", out)
+    out = re.sub(r"^\s*(on the \d+(?:st|nd|rd|th) of every month),?\s+(?!at\b|from\b|until\b)(\S[^,;?]*?)[\s.!]*$", r"\2 \1", out, flags=re.I)
     out = re.sub(r"^\s*from\s+now\s+on,?\s+(\S.*?)\s+(?:is|starts|will\s+be)\s+at\s+(\S+(?:\s*[ap]\.?m\.?)?)[.!]?\s*$",
                  r"move \1 to \2 from now on", out, flags=re.I)
     if m := _BLOCKED.match(out):
