@@ -408,12 +408,15 @@ simulator launch, its own machine so the two run side by side), mac. A device in
 `assistant/host/auto_update.py` (a timer on the PC, which controls every
 device) applies it on its own: each device moves when its checks pass.
 
+**A new dependency, system package, model or data file, setting, permission,
+Swift file or device type is not done until it installs on a clean computer**:
+the table in `INSTALL.md` ▸ Developers says what to update and which check to
+run. `INSTALL.md` is the only page with install steps; others link to it.
+
 **Dependencies are LOCKED in `uv.lock`** (2026-12-19): change `pyproject.toml`,
-then run `uv lock` and commit both — CI fails a stale lock (`uv lock --check`),
-and the installer, `update_all` and CI all install the lock
-(`uv sync --frozen --inexact --extra nlp --extra dev`; `--inexact` because
-tesserocr is added beside it). The venv is made with `--seed`, so pip is still
-in it.
+then `uv lock`, and commit both; the installer, `update_all` and CI all install
+the lock (`uv sync --frozen --inexact --extra nlp --extra dev`; `--inexact`
+because tesserocr is added beside it, `--seed` keeps pip in the venv).
 
 **Use the project venv — `./.venv/bin/python -m pytest`.** A bare `python` may
 be a pyenv shim without `astral`, `pytest` or spaCy, and the suite then reports

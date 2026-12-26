@@ -4,7 +4,10 @@ You are an AI coding agent (Claude Code, Codex, Cursor, …) asked to install
 MACalendar on the computer you are running on. Follow these steps in order.
 The installer does the work; your job is to choose its options with the
 person, run it without prompts, handle what only they can do, and prove the
-result with its check. Human-facing overview: [`../INSTALL.md`](../INSTALL.md).
+result with its check. What each device needs, and everything a person reads, is
+in [`../INSTALL.md`](../INSTALL.md); this page is only what an agent does
+differently. The iPhone and iPad app:
+[its section there](../INSTALL.md#iphone-and-ipad), with the person at the Mac.
 
 ## 0. Rules
 
@@ -27,13 +30,15 @@ result with its check. Human-facing overview: [`../INSTALL.md`](../INSTALL.md).
 
 ## 1. Ask these questions first
 
-1. **Role** — "Is this computer the *primary* (the brain: your calendar lives
-   here and your phone connects to it), or a *model helper* (it only lends its
-   model to a primary on another computer)?" Default: primary. Most people
-   have exactly one primary.
-2. **Jude** (primary only) — "Install Jude, the Judaic study assistant? About
-   2.5 GB with its library." Default: no.
-3. **Folder** — "Install into `~/MACalendar`?" Default: yes. (Anything else:
+1. **Main device**: "Is this your main device? Your calendar lives there, and
+   your phone and other computers join it." Yes: `--role primary`. No, it joins
+   the one they have: ask for its address (MACalendar Server shows it there) and
+   pass `--hub ADDRESS`. No, it only lends its model: `--role helper`. There is
+   ONE main device: never choose `--role primary` for a second computer unless
+   the person says they want a separate calendar.
+2. **Jude** (not for a helper): "Install Jude, the Judaic study assistant? 2.5 GB
+   with its library." Default: no.
+3. **Folder**: "Install into `~/MACalendar`?" Default: yes. (Anything else:
    pass `--root`.)
 4. **Open at login** — "Start MACalendar Server when you log in?" Default: yes.
 5. **Icons** — Mac: "Where should the app icons go: Applications ▸ MACalendar
@@ -72,23 +77,26 @@ Options (all passed through to `install/install.py`):
 
 | option | meaning |
 |---|---|
-| `--role primary\|helper` | this computer's role (step 1, question 1) |
+| `--role primary\|helper` | the main device, or one that only lends its model (question 1) |
+| `--hub ADDRESS` | join this main device (question 1) |
+| `--device-name NAME` | this computer's name as the phone shows it |
 | `--jude yes\|no` | install Jude (primary only) |
 | `--root DIR` | the one folder everything goes in (default `~/MACalendar`) |
 | `--yes` | never prompt; take defaults for anything not given |
 | `--no-autostart` | do not start the server at login |
-| `--no-model` | skip the model download (several GB) |
+| `--no-model` | leave out Ollama, the language model, photo and scan files |
 | `--no-apps` | skip the apps / menu entries / shortcuts |
 | `--no-launch` | do not start MACalendar Server at the end |
 | `--dry-run` | print every step, change nothing — use it first if unsure |
 | `--verify` | only run the check on an existing install (exit 1 if broken) |
+| `--remove` | stop it and show the line that deletes it (step 5) |
 | `--existing update\|reinstall\|keep` | when already installed (question 6) |
 | `--apps-dir DIR` | macOS: the folder the app icons go in (question 5) |
 | `--desktop-icons yes\|no` | Linux / Windows: also icons on the Desktop |
 | `--installer-file PATH` | the downloaded installer, deleted at the end (stage one passes it; you need not) |
 
-The run takes a few minutes, plus the model download (several GB) the first
-time. Use a long timeout and let it finish; progress lines start with `▸`.
+Without `--role` or `--hub`, `--yes` stops when a main device already answers on
+the network. The run says how much it downloads and how long that takes; use a long timeout and let it finish; progress lines start with `▸`.
 If the stage-one file is already downloaded, or the code is already cloned,
 you can run stage two directly:
 `python3 ~/MACalendar/MACalendar/install/install.py --yes --role primary --jude no`.
@@ -97,12 +105,11 @@ you can run stage two directly:
 
 | When | What to tell them |
 |---|---|
-| macOS, no command-line tools | "A window asks to install Apple's command-line tools — click Install, then tell me when it's done." Then run the installer again. |
-| macOS, no Homebrew | "Homebrew needs your password. Please run this in Terminal: `/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\"`", then run the installer again. |
-| Linux | the package step runs `sudo`; if it cannot prompt, ask them to run the `sudo apt-get install …` line the installer printed. |
+| macOS, no command-line tools | "A window asks to install Apple's command-line tools: click Install." The installer waits for it. |
+| Linux | the package step runs `sudo`; if it cannot prompt, ask the person to run the installer's line themselves in a terminal. |
 | Windows, no winget | "Install *App Installer* from the Microsoft Store." |
 | macOS, first launch of each app | "If macOS asks whether MACalendar may access your Desktop or microphone, click Allow." |
-| iPhone | the iPhone app is installed from Xcode the first time (README ▸ *iPhone & iPad App*), and after that by Update everything on the hub (`python -m assistant.host.update_all`, INSTALL.md ▸ *Updating every device*); then the phone joins by scanning the QR in MACalendar Server ▸ Pair a phone or tablet. |
+| iPhone, iPad | [`../INSTALL.md`](../INSTALL.md#iphone-and-ipad) |
 
 ## 4. Check the result
 
@@ -113,23 +120,16 @@ time:
 python3 ~/MACalendar/MACalendar/install/install.py --verify
 ```
 
-Every line must be ✓:
-
-```
-   ✓ windows (Qt)
-   ✓ language model (spaCy)
-   ✓ the brain starts
-   ✓ this computer's role — primary
-   ✓ the assistant's model — llama3.1:8b
-```
+Every line must be ✓, or – (left out and not needed). It ends with *All good*, or
+with *Not finished* and the one thing to do; do that, then check again. A new line
+in the check needs no change here.
 
 | ✗ line | Fix |
 |---|---|
-| windows (Qt) | Linux: install the Qt system libraries (`libxcb-cursor0 libxkbcommon-x11-0 libegl1`), re-run the installer |
-| language model (spaCy) | `~/MACalendar/MACalendar/.venv/bin/python -m spacy download en_core_web_sm` |
-| the brain starts | show the person the error text; re-run the installer (it repairs packages) |
-| the assistant's model — Ollama isn't running | start MACalendar Server (it starts Ollama), or `ollama serve` |
-| the assistant's model — not downloaded | `ollama pull <the name it printed>` |
+| windows (Qt) | Linux: run the one-line installer again, it installs Qt's system libraries |
+| the language model, Ollama isn't running | start MACalendar Server (it starts Ollama), or `ollama serve` |
+| the main device, nothing was copied | show the person what `python -m assistant.sync reconcile` prints; only they decide on `--apply` |
+| anything else | run the installer again: it puts back what is missing; if it stays, show the person the text |
 
 Then report to the person: the folder, the role, what was installed, the
 check's output, and the next step (pair the phone from the server's menu, or,
@@ -141,7 +141,7 @@ for a helper, add it on the primary: Servers & logs ▸ Add a helper).
   (or the same command as the install).
 - **Reinstall:** `--existing reinstall` — deletes and re-fetches the program
   only; config.yaml and `~/.assistant_tools` are kept.
-- **Remove:** only when asked. Delete the install folder and the apps (Mac: the
-  folder in `install.json`'s `apps_dir`); turn off Open at login first.
-  Leave `~/.assistant_tools` unless the person explicitly says to delete their
-  data too — it cannot be recovered.
+- **Remove:** only when asked: `install.py --remove --yes` stops it and prints the
+  line that deletes the program. Show the person that line and run it only when
+  they say so. Never run the second line it prints (their data) unless they
+  explicitly ask for their data to be deleted: it cannot be recovered.

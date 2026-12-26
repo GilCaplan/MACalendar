@@ -172,8 +172,8 @@ Settings regrouped and the Mac window cleaned up (FEATURES.md). On 2026-09-29:
 the phone's offline reader measured on Apple's model with the guard and dates
 in code (Q68, `assistant/offline/experiments/RESULTS.md`), and the server as a
 menu-bar app that devices join by QR or Wi-Fi without typing (Q69), model
-helpers on other computers and a one-file installer for macOS / Linux / Windows
-(Q70; INSTALL.md has the automatic, AI-agent and by-hand paths); then the
+helpers on other computers and an installer for macOS / Linux / Windows
+(Q70; [INSTALL.md](INSTALL.md) is the one page for installing); then the
 installer's detect / ask / tidy-up (Q71), one menu-bar icon, Show hours, an
 assistant-off switch and Settings laid out like the phone's (Q72, Show hours
 AMENDED to draw only the chosen hours), occasions and extra calendars (Q73)

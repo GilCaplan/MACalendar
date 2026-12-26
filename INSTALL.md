@@ -1,193 +1,213 @@
 # Installing MACalendar
 
-Three ways, same result. Pick one:
+This page is the one place for installing, updating, checking and removing
+MACalendar. Other pages point here.
 
-| | Who does the work | Good when |
+| What you have | Go to |
+|---|---|
+| a Mac | [Mac](#mac) |
+| a Linux PC | [Linux](#linux) |
+| a Windows PC | [Windows](#windows) |
+| an iPhone or iPad | [iPhone and iPad](#iphone-and-ipad) |
+| a computer that should only lend its model | [Model helper](#model-helper) |
+| a coding agent that should do it for you | [Ask an AI agent](#ask-an-ai-agent) |
+
+Then: [update](#update) · [check](#check) · [remove](#remove) ·
+[developers](#developers).
+
+## One main device
+
+- **One computer is the main device (the hub).** Your calendar lives there, and
+  every phone and every other computer joins it. Start with that one.
+- **Every other computer joins it** and shows the same calendar, or only lends
+  its model. It shows which one the main device is; only the main device itself
+  may pass that role on.
+- The installer asks *"Is this your main device?"*, looks on your network for
+  one that is there already, and never makes a second one without asking twice.
+
+## What you need
+
+| Device | Needs | State |
 |---|---|---|
-| **[A. One file](#a-one-file-automatic)** | the installer | you want it done — download, run, answer two questions |
-| **[B. Ask an AI agent](#b-ask-an-ai-agent)** | Claude Code, Codex, Cursor… | you already use a coding agent and want it to install, check and fix for you |
-| **[C. By hand](#c-by-hand)** | you | you want to see and choose every step, or you are developing on it |
+| **Mac** | Apple Silicon, 16 GB memory, 12 GB free disk | used daily |
+| **Linux PC** | x86-64, 16 GB memory, 12 GB free disk; an NVIDIA card with 8 GB or more makes it fast, without one it is slow | used daily on Ubuntu; installed every week on clean Ubuntu 22.04 and 24.04, Fedora and Arch |
+| **Windows PC** | Windows 10 or 11, as Linux | **untested**: written, never run on a real PC |
+| **Model helper** | as above, by its system | |
+| **iPhone, iPad** | iOS 16 or later; iOS 26 to read commands with no computer; a Mac with Xcode to install it, and an Apple ID (a free one is enough) | used daily |
 
-Whichever you pick:
+The installer brings everything else: Python 3.12 (its own), Ollama and the
+language model, the speech model, and the files for photos and scans. It
+downloads 7 to 9 GB. All of it goes into `~/MACalendar`, except your own data
+and those files, which are in `~/.assistant_tools`. (MACTranslate has a model of
+its own, only if you use that tab: `ollama pull gemma4:12b`.)
 
-- **Everything goes in one folder**, `~/MACalendar` (Windows:
-  `%USERPROFILE%\MACalendar`), holding `MACalendar/` (the code) and, if chosen,
-  `JudeTheJudaicChatBot/`. Your own data is never there — it lives in
-  `~/.assistant_tools`.
-- **A few questions, each with a sensible default:**
-  - **Already installed?** It checks first, and offers to **update** it (keeps
-    your settings), **delete and reinstall** it (a fresh copy of the program;
-    your settings and your own data are kept), or **leave it as it is**.
-  - **Primary or model helper?** The primary is the brain — your calendar lives
-    there and your phone connects to it. A helper only lends its model to a
-    primary elsewhere.
-  - **Jude**, the Judaic study assistant (about 2.5 GB with its library)?
-  - **Where the app icons go** — Mac: Applications ▸ MACalendar APPs, your
-    Desktop, or any folder you name. Linux / Windows: the applications menu /
-    Start menu, and optionally also your Desktop.
-  - **Delete the installer file** you downloaded, once everything works? You
-    won't need it again — updating runs the copy inside the install.
-- **The iPhone app is separate** — Apple only lets Xcode install it; see the
-  README's *iPhone & iPad App*. Once the server runs, the phone joins by
-  scanning a QR code: nothing to type.
-- **Status:** macOS is tested end to end. Linux and Windows run the same code
-  and installer, dry-run-tested; they have not yet been tried on real hardware,
-  and spoken replies there still need a voice (TASKS row 78).
+It asks everything first (a name for the computer, is it the main device, Jude
+the study assistant or not, where the icons go, start at login), says how much
+it downloads and how long that takes, and then runs to the end alone. It says
+**Installed** only when its own check passed.
 
----
+## Mac
 
-## A. One file (automatic)
-
-**macOS or Linux — one command, it works out which:**
+Open **Terminal** and paste:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar.sh | bash
 ```
 
-**Windows (PowerShell):** see below. Prefer a file to double-click?
+If a window asks to install Apple's command-line tools, click **Install**; the
+installer goes on by itself. When an app opens for the first time and asks for
+the microphone or your Desktop, click **Allow**.
 
-| Your computer | File | Run it |
-|---|---|---|
-| **macOS** | [`install/install-macalendar-mac.command`](install/install-macalendar-mac.command) | double-click (first time: right-click ▸ Open ▸ Open) |
-| **macOS or Linux** | [`install/install-macalendar.sh`](install/install-macalendar.sh) | `bash install-macalendar.sh` |
-| **Windows** | [`install/install-macalendar-windows.ps1`](install/install-macalendar-windows.ps1) | right-click ▸ Run with PowerShell |
+At the end **MACalendar Server** is in the menu bar. Its menu has **Open
+calendar** and **Pair a phone or tablet…**.
 
+## Linux
+
+The same line, in a terminal (Ubuntu, Debian, Fedora, Arch; it asks for your
+password once, for the system packages):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar.sh | bash
+```
+
+At the end **MACalendar Server** is in the system tray and in the applications
+menu. If a phone on the same Wi-Fi cannot reach it, allow port 8080 in the
+firewall (`sudo ufw allow 8080/tcp`, or `sudo firewall-cmd --add-port=8080/tcp --permanent && sudo firewall-cmd --reload`).
+
+## Windows
+
+**Untested.** In PowerShell:
 
 ```powershell
-# Windows (PowerShell)
 irm https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar-windows.ps1 | iex
 ```
 
-(Running `install-macalendar.sh` on Windows tells you to use the PowerShell
-line instead — Windows cannot run it.)
+At the end **MACalendar Server** is in the system tray and the Start menu.
 
-It installs git, Python 3.11+ and Ollama (with Homebrew, apt/dnf/pacman or
-winget — it may ask for your password), fetches the code, then
-[`install/install.py`](install/install.py) does the rest the same way
-everywhere: packages, settings, your role, Jude if wanted, the model, the apps,
-open-at-login, and finally a **check that it works**. It ends by starting
-**MACalendar Server** in the menu bar / system tray, which offers the QR code
-for your phone, and by offering to delete the file you downloaded.
+## iPhone and iPad
 
-**To update:** `python3 ~/MACalendar/MACalendar/install/install.py` (or run the
-installer again) and choose *Update*. `install.py --verify` re-runs only the
-check.
+Apple lets only Xcode, on a Mac, put this app on a phone.
 
-## B. Ask an AI agent
+1. On the Mac: install **Xcode** from the App Store and open it once. In
+   *Xcode ▸ Settings ▸ Accounts* sign in with your Apple ID.
+2. Connect the phone with a cable, unlock it and tap **Trust**.
+3. On the phone: *Settings ▸ Privacy & Security ▸ Developer Mode*, on, restart.
+   (It is listed only once the phone has been connected to Xcode.)
+4. In Terminal:
 
-Open your coding agent (Claude Code, Codex, Cursor, …) in any folder and paste:
+   ```bash
+   bash ~/MACalendar/MACalendar/install/install-iphone.sh
+   ```
 
-> Install MACalendar on this computer. Follow the instructions in
+   No MACalendar on this Mac, only on the phone? First
+   `git clone https://github.com/GilCaplan/MACalendar.git ~/MACalendar/MACalendar`.
+5. The first time, on the phone: *Settings ▸ General ▸ VPN & Device Management*,
+   your Apple ID, **Trust**. Open the app.
+
+The script finds your team in Xcode, gives the app an identifier of your own
+(Apple gives one to one team only) in a copy, builds and installs. With a free
+Apple ID the app opens for 7 days; the Mac renews it by itself every 6 when the
+phone is near. After an update, run the script again.
+
+**Join it to your main device:** *MACalendar Server ▸ Pair a phone or tablet…*
+there, point the phone's Camera at the code, tap *Open in MACalendar*. For away
+from home, install [Tailscale](https://tailscale.com/download) on both, with
+the same account. Or choose *Use it on this iPhone* and it needs no computer.
+
+## Model helper
+
+A computer that only lends its model to the main device. Install as above and
+answer **3** to *"Is this your main device?"*. Then, there, *MACalendar Server ▸
+Helper code & log…*, and on the main device *Servers & logs ▸ Add a helper*, and
+type the code.
+
+## Ask an AI agent
+
+Paste this into Claude Code, Codex, Cursor or another coding agent:
+
+> Install MACalendar on this computer. Follow
 > https://github.com/GilCaplan/MACalendar/blob/main/install/FOR_AI_AGENTS.md
-> exactly — ask me the questions it lists before starting, run the installer
-> non-interactively, and finish with its verify step.
+> exactly: ask me its questions before starting, run the installer without
+> prompts, and finish with its check.
 
-[`install/FOR_AI_AGENTS.md`](install/FOR_AI_AGENTS.md) tells the agent what to
-ask you, the exact non-interactive commands per OS, the steps only you can do
-(passwords, macOS permission prompts), how to check the result, how to fix
-what the check reports, and what it must never touch.
+## By hand
 
-## C. By hand
+1. Install the system packages in
+   [`install-macalendar.sh`](install/install-macalendar.sh) for your system
+   (macOS: `xcode-select --install`).
+2. `git clone https://github.com/GilCaplan/MACalendar.git ~/MACalendar/MACalendar`
+3. `python3 ~/MACalendar/MACalendar/install/install.py --dry-run` prints every
+   remaining step as a command, and changes nothing. Without `--dry-run` it does
+   them. `--help` lists what can be left out.
 
-Everything the installer does, as commands you run yourself. (Windows: use
-`.venv\Scripts\python` where these say `.venv/bin/python`.)
+## Update
 
-**1. Prerequisites** — git, Python 3.11+, [Ollama](https://ollama.com/download) and
-[uv](https://docs.astral.sh/uv/) (it installs the exact package versions CI
-tested, from `uv.lock`; pip works too, below):
-
-```bash
-# macOS
-xcode-select --install                      # git
-brew install python@3.12 ollama uv
-# Linux (Debian/Ubuntu)
-sudo apt install git python3 python3-venv libportaudio2 libxcb-cursor0 espeak-ng
-curl -fsSL https://ollama.com/install.sh | sh
-curl -LsSf https://astral.sh/uv/install.sh | sh
-# Windows
-winget install Git.Git Python.Python.3.12 Ollama.Ollama astral-sh.uv
-```
-
-**2. The code and its packages:**
+Run the installer's line again and choose **Update**, or:
 
 ```bash
-mkdir -p ~/MACalendar && cd ~/MACalendar
-git clone https://github.com/GilCaplan/MACalendar.git && cd MACalendar
-uv venv --seed --python 3.12 .venv
-uv sync --frozen --inexact --extra nlp           # on Apple Silicon add: --extra mlx
-.venv/bin/python -m spacy download en_core_web_sm
-cp config.example.yaml config.yaml               # then edit to taste
+python3 ~/MACalendar/MACalendar/install/install.py
 ```
 
-Without uv, the same with pip (it resolves the newest versions allowed rather
-than the locked ones):
-`python3.12 -m venv .venv && .venv/bin/python -m pip install -e ".[nlp]"`.
+It keeps every answer, your settings and your data. Several devices at once:
+[Updating every device](#updating-every-device).
 
-**3. The role** — `primary` for your main computer, `helper` for one that only
-lends its model:
+## Check
 
 ```bash
-.venv/bin/python -m assistant.host --role primary
+python3 ~/MACalendar/MACalendar/install/install.py --verify
 ```
 
-**4. The model** (the name is `ollama.model` in `config.yaml`):
+One line for each part: ✓ works, – left out and not needed, ✗ broken, and then
+the one thing to do.
+
+## Remove
 
 ```bash
-ollama pull llama3.1:8b
+python3 ~/MACalendar/MACalendar/install/install.py --remove
 ```
 
-**5. The apps:**
+It lists what belongs to MACalendar, stops it, turns off start at login, and
+shows one line to paste that deletes it. Your data in `~/.assistant_tools`
+stays; the line for deleting that too is shown apart, and there is no way back.
+The phone app: delete it on the phone, and on the Mac run
+`scripts/macalendar-autoreload.sh uninstall --purge`.
 
-- macOS: `bash scripts/build_apps.sh --install` (all four) or
-  `--install "MACalendar Server"` for one; they land in
-  `/Applications/MACalendar APPs`, or in the folder you set with
-  `MACALENDAR_APPS_DIR=/some/folder` (then tell the server where:
-  `.venv/bin/python -c "from assistant.host import role; role.remember('apps_dir', '/some/folder')"`). Launch each once and allow the Desktop
-  prompt if it appears.
-- Linux / Windows: run `.venv/bin/python -m assistant.host` (the server, in the
-  system tray) and `.venv/bin/python -m assistant.main` (the calendar); or run
-  the installer with `--no-model` to get menu entries / Start-menu shortcuts.
+## Developers
 
-**6. Optional:** Jude — clone
-`https://github.com/GilCaplan/JudeTheJudaicChatBot.git` next to `MACalendar/`,
-make its own `.venv`, `pip install -r requirements.txt`, and set
-`jude.enabled: true` in `config.yaml`. Open at login — the server's menu ▸
-Open at login.
+MACalendar has to install cleanly after every change, not only at a release.
+**The rule: when a change adds something in the left column, the same PR does
+what stands beside it.**
 
-**7. Check it:**
+| The change adds | Do this in the same PR | Held by |
+|---|---|---|
+| a Python package | `pyproject.toml`, then `uv lock`; commit both. No ready-made copy for Linux, Mac and Python 3.12? It needs a compiler everywhere: choose another | CI (`uv lock --check`), the weekly install |
+| a system package | all three lists in `install/install-macalendar.sh` | `test_each_linux_gets_the_same_system_packages` |
+| a model or data file to download | a step in `install.py`, a line in its `_VERIFY`, its size in `DOWNLOAD_GB`. Never fetched while the app runs | `test_every_download_is_installed_and_checked`, `test_offline.py` |
+| a setting | `config.example.yaml`, with a default that works on a new computer | `test_config.py` |
+| a permission (microphone, photos, files) | the reason text in the phone's `Info.plist` or `scripts/build_apps.sh`, and a line under the device above | by eye |
+| a Swift file | `scripts/xcode_add.py` | `test_ios_project.py` |
+| an identifier in the phone app | start it with the app's own (`com.macalendar.app…`), so `install-iphone.sh` renames it | `test_the_phone_app_is_renamed_everywhere_in_a_copy_only` |
+| a tab | `scripts/new_feature.py` | `test_new_tab_checklist.py` |
+| a new kind of device | its row and section on this page, its part of the installer, its line in the weekly install | `test_installer.py` |
 
-```bash
-python3 install/install.py --root ~/MACalendar --verify
-```
+**Main device, the rule for any code that asks "whose calendar is this":** one
+device is the main device. It is chosen once; after that only the main device
+itself can hand the role over, and every other device only shows which one it
+is. (Handing it over from Settings is not built yet; today the role is
+`sync.hub` in `config.yaml`, empty on the main device.)
 
-For development (tests, boards): `uv sync --frozen --inexact --extra nlp --extra dev`
-(or `pip install -e ".[nlp,dev]"`) and read
-`CLAUDE.md`.
+**Before the PR:** `scripts/check_installer.sh` (seconds, installs nothing).
+**When the installer itself changed:** `scripts/install_test.sh ubuntu:22.04`,
+and the same with `fedora:latest` or `archlinux:latest`: a real install in a
+clean container, without the big model. Every week
+[`install.yml`](.github/workflows/install.yml) runs all of them and a Mac; it
+never holds up a PR. People install from `main`, so a fix reaches them with the
+next promotion.
 
-## Keeping the installer working (developers)
+For tests and boards: `uv sync --frozen --inexact --extra nlp --extra dev`, and
+[CLAUDE.md](CLAUDE.md).
 
-The apps must install cleanly at every step of development, not just at a
-release. Before any PR that adds a file, dependency, Swift file, config key or
-tab, run the fast check — a few seconds, no model, nothing installed:
-
-```bash
-scripts/check_installer.sh
-```
-
-It gathers the tests that already guard the install: every OS's plan in dry
-run (`test_installer.py`), no install path deleting or moving an app
-(`test_app_install_is_no_touch.py`, which covers `install/` as well as the
-`.app` build scripts), and every tab and `.swift` file registered
-(`test_new_tab_checklist.py`). A real install is checked with `--verify`
-above. To try a whole install without touching this machine's, give it a
-scratch home and root:
-
-```bash
-HOME=/tmp/mc-home python3 install/install.py --yes --root /tmp/mc-root \
-  --no-model --no-apps --no-autostart --no-launch --repo-url "$PWD"
-```
-
-## Updating every device ("Update everything")
+## Updating every device
 
 When the update branch has new code, one command on the hub (the PC) updates MACalendar
 on this computer, the Mac and the iPhone, and says what to check on each:
@@ -256,7 +276,7 @@ the Desktop. The Mac's
   installs it with `devicectl`, which also renews the free profile that
   expires about weekly. Between updates, the Mac's auto-reinstall agent
   (`scripts/macalendar-autoreload.sh install`, once) renews it by itself
-  every 6 days; see `DOCUMENTATION/SYSTEM_IPHONE.md` ▸ "Keeping it installed".
+  every 6 days; see [SYSTEM_IPHONE.md](DOCUMENTATION/SYSTEM_IPHONE.md#keeping-it-installed-the-weekly-renewal).
   TestFlight is not planned.
 
 **One-time setup on the Mac.** The Mac's builds must run in your logged-in

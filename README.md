@@ -8,9 +8,8 @@ cloud service, no telemetry. Several people can share one install, each with
 their own calendar, to-dos and learning.
 
 > [!IMPORTANT]
-> **To install: [INSTALL.md](INSTALL.md)** — one file that does everything, an
-> AI agent following [install/FOR_AI_AGENTS.md](install/FOR_AI_AGENTS.md), or
-> every step by hand. [Requirements](#requirements) are below.
+> **To install: [INSTALL.md](INSTALL.md)**, by device: Mac, Linux, Windows,
+> iPhone and iPad.
 
 ## What it is
 
@@ -143,56 +142,19 @@ with worked examples), `internals.html` (how it decides) and `engine_flow.html`
 (the chain as one drawing). A test keeps every number they quote in step with
 the code.
 
-## Requirements
-
-| Machine | Needs | Notes |
-|---|---|---|
-| **Hub on a Mac** | macOS on Apple Silicon, 16 GB memory recommended, about 10 GB free disk | tested end to end; Whisper runs on the Apple GPU (`.[mlx]`) |
-| **Hub on a Linux PC** | x86-64 Ubuntu / Debian, 16 GB memory, about 10 GB free disk; an NVIDIA GPU with 8 GB or more recommended | runs a hub daily; without a GPU the model runs on the CPU, slowly |
-| **Hub on Windows** | Windows 10 / 11, as above | the same code and installer, not yet tried on real hardware |
-| **Model helper** | any of the above, with Ollama | only lends its model to a hub elsewhere |
-| **iPhone / iPad** | iOS 16 or later; iOS 26 to read commands with no hub | installed from Xcode on a Mac (Apple's rule), with a free or paid Apple ID |
-
-What the installer brings: git, **Python 3.11+**, **[Ollama](https://ollama.com)**
-and the models `config.yaml` names (`llama3.1:8b`, about 5 GB, and the small
-`nomic-embed-text`), and the Python packages (about 2 GB in `.venv`).
-Optional: Jude and its library (about 2.5 GB), and the MACTranslate tab's own
-model (`gemma4:12b`), only if you use that tab.
-
 ## Installation
 
-**[INSTALL.md](INSTALL.md) has all three ways**, each giving the same result:
-everything in one folder, `~/MACalendar`, with your own data kept separately in
-`~/.assistant_tools`.
+**[INSTALL.md](INSTALL.md) is the one page for it**: what each device needs, how
+to install, update, check and remove, and the same through an AI agent. On a Mac
+or a Linux PC it is one line in a terminal:
 
-- **A. One command (automatic).** On **macOS or Linux** (it detects which):
+```bash
+curl -fsSL https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar.sh | bash
+```
 
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar.sh | bash
-  ```
-  On **Windows** (PowerShell):
-  ```powershell
-  irm https://raw.githubusercontent.com/GilCaplan/MACalendar/main/install/install-macalendar-windows.ps1 | iex
-  ```
-  Or download a file and double-click it: [Mac](install/install-macalendar-mac.command) ·
-  [Mac/Linux](install/install-macalendar.sh) · [Windows](install/install-macalendar-windows.ps1).
-
-  It checks whether MACalendar is already installed (update, reinstall, or
-  leave it), asks primary or model helper, Jude or not, and where the app
-  icons go. Then it installs everything above, checks that it works, and
-  starts **MACalendar Server**.
-- **B. Ask an AI agent.** Tell Claude Code, Codex or Cursor: *"Install
-  MACalendar by following install/FOR_AI_AGENTS.md from
-  github.com/GilCaplan/MACalendar."* It asks you the questions, runs the
-  installer without prompts, hands you the steps that need your password, and
-  finishes with the installer's check.
-- **C. By hand.** Every step as a command you run yourself:
-  [INSTALL.md § C](INSTALL.md#c-by-hand).
-
-`python3 install/install.py --verify` checks an existing install at any time.
-**The iPhone app** is installed from Xcode ([below](#iphone--ipad-app)).
-Afterwards, one command updates every device:
-[INSTALL.md § Updating every device](INSTALL.md#updating-every-device-update-everything).
+(Windows has [its own](INSTALL.md#windows), untested so far:
+`install-macalendar-windows.ps1`.) The first computer is your **main device**;
+phones and other computers join it.
 
 ## Running it
 
@@ -242,21 +204,8 @@ the screen). With the hub away it adds what it can, and the hub's reading wins
 when it is back ([assistant/offline/PROTOCOL.md](assistant/offline/PROTOCOL.md)).
 Settings ▸ How it runs ▸ *This phone only* runs it with no computer at all.
 
-**Install** (on a Mac with Xcode):
-1. Open `MACalendar-iOS/MACalendar-iOS.xcodeproj` in **Xcode**.
-2. Set your **Signing Team** in *Signing & Capabilities*.
-3. Connect the iPhone or iPad and click **Run**.
-4. The first time: on the phone, **Settings ▸ General ▸ VPN & Device
-   Management** and **Trust** your developer profile.
-
-With a free Apple ID the app must be reinstalled every 7 days (a Mac set up as
-in INSTALL.md does it on its own); a paid developer account lasts a year.
-
-**Connect, with no address to type:** MACalendar Server's menu ▸ **Pair a phone
-or tablet…** shows a QR code; point the iPhone's Camera at it and tap *Open in
-MACalendar*. On the same Wi-Fi the app's **Settings ▸ Your Mac** also lists the
-hub. For away from home, install [Tailscale](https://apps.apple.com/app/tailscale/id1470499037)
-on both with the same account; the QR already carries the Tailscale address.
+**Install and join it to your computer:**
+[INSTALL.md § iPhone and iPad](INSTALL.md#iphone-and-ipad).
 Full details: [SYSTEM_IPHONE.md](DOCUMENTATION/SYSTEM_IPHONE.md); every
 endpoint: [API_REFERENCE.md](DOCUMENTATION/API_REFERENCE.md) (generated from
 the server code).

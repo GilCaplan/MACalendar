@@ -159,29 +159,37 @@ nearest repeat there is, and the reply says so.
 `_recheck_not_found` and `llmjudge/rescue.py`), the rule parser's `_SETS_AN_EDGE`, `_SETS_THE_PLACE`
 and `_WHEN_IS`, `QueryScheduleIntent.title`, `intent/recurrence.py`. Tests: `tests/unit/test_changes_by_voice.py`.
 
-## The installer: one file per OS
+## The installer
 
-**What.** One command on macOS or Linux (`install-macalendar.sh` detects
-which; a double-clickable `.command` for the Mac) or one PowerShell file on
-Windows: git, Python, Ollama and the model, the code, the packages and the
-apps go into one folder (`~/MACalendar`). It first checks for an existing
-install (update / delete and reinstall / leave it), asks primary or model
-helper, Jude or not, and where the app icons go, checks that it works, and
-offers to delete the downloaded file. DEVQA Q70, Q71.
+**What.** One line in a terminal installs MACalendar on a Mac or a Linux PC, one
+in PowerShell on Windows (untested there), and one script puts the app on your
+own iPhone or iPad. How to use it: [INSTALL.md](../INSTALL.md), the one page for
+installing. It asks everything first (is this your main device, or does it join
+the one you have, or only lend its model; Jude; where the icons go), says how
+much it downloads and how long that takes, then runs to the end alone and says
+"Installed" only when its check passed. DEVQA Q70, Q71.
 
-**Where.** `install/` — the three stage-one files and `install.py`, the
-stdlib-only stage two shared by every OS. README ▸ "Installation — one file".
+**Where.** `install/install-macalendar.sh` and `-windows.ps1` (stage one),
+`install.py` (stage two, standard library only, every OS), `install-iphone.sh`;
+`FOR_AI_AGENTS.md`. The weekly real install: `scripts/install_test.sh`,
+`.github/workflows/install.yml`.
 
-**How.** Stage one installs prerequisites with Homebrew, apt/dnf/pacman or
-winget, clones the repository and hands over (reading the keyboard even when
-piped from curl). Stage two: venv + `uv sync --frozen` from `uv.lock` (pip `install -e .[nlp(,mlx)]` without uv, or with `--no-uv`), the spaCy
-model, config.yaml once, `assistant.host --role`, Jude (own venv, the 2.2 GB
-index asked separately), `ollama pull` for what config.yaml names, then apps
-(macOS `build_apps.sh --install <name>` — never repointing apps installed from
-another folder without asking; Linux .desktop entries; Windows Start-menu
-shortcuts via WScript.Shell), open at login, and MACalendar Server. Verified
-by a real run on macOS into a scratch folder; Linux and Windows are planned
-and dry-run-tested only. Tests: `test_installer.py`.
+**How.** Stage one installs system packages (apt, dnf, pacman; Apple's
+command-line tools; winget), clones, and hands over. Stage two fetches uv and
+Ollama; uv brings a Python 3.12 of its own, so the system's version does not
+matter; packages come from `uv.lock`; the speech model, and on the main device the
+photo and scan files, are fetched and checked. On Apple chips the settings pick
+the graphics chip for speech (`stt_engine: mlx`), and without its package the
+ordinary engine answers (`assistant/stt/__init__.py`). A main device already on the
+network is found by one Bonjour question, so a second one is never made by
+accident; a new computer that joins only takes the calendar (`Replica.pull`). An
+update asks nothing and keeps the role. `--remove` stops it and prints the line
+that deletes it: a script never deletes an app here. The phone script works on a
+renamed copy ([SYSTEM_IPHONE.md](SYSTEM_IPHONE.md#deployment-via-xcode)). Tests:
+`test_installer.py`, `test_app_install_is_no_touch.py`.
+
+**Spoken replies** use the computer's own voice: `say` on a Mac, `espeak-ng` on
+Linux, the built-in one on Windows (untested). `assistant/tts/speaker.py`.
 
 
 ## Model helpers and server controls
@@ -551,7 +559,7 @@ agent that rebuilds and reinstalls it when the last good install is 6 days
 old and the phone is reachable, which renews the free profile before it
 expires (TestFlight is not planned). `status`, `pause`, `now`, `logs`,
 `uninstall`; its state is `~/.macalendar-autoreload/`. Details:
-`DOCUMENTATION/SYSTEM_IPHONE.md` ▸ "Keeping it installed".
+[SYSTEM_IPHONE.md](SYSTEM_IPHONE.md#keeping-it-installed-the-weekly-renewal).
 
 ## Device names
 
@@ -1833,9 +1841,8 @@ and the card's "working…" plays them (`command_graph._loader_frames`).
 
 ### How it runs — Mac + phone, or phone only
 **What:** Settings ▸ How it runs (iPhone). "My Mac and this phone" shows the
-setup in four steps — the one-line installer (with a Copy button), the model
-(Ollama, local and free, or a cloud model by `llm_engine` + `api_key` in the
-Mac's config.yaml), Tailscale on both, and pairing by QR. "This phone only"
+setup in three steps: the installer's line (with a Copy button) and a link to
+INSTALL.md, Tailscale on both, and pairing by QR. "This phone only"
 runs with no Mac at all: calendar, to-dos and reminders as ever; voice
 commands that add things read by Apple's on-device model; nothing to be
 offline from, so no "offline" line. Anything made there is sent to a Mac if
