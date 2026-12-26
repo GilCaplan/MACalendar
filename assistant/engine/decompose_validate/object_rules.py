@@ -150,11 +150,11 @@ def _series_from_the_next_one(state, item, intent, now) -> None:
     its hour said and gone by, a daily or weekly series starts on the next day it names."""
     from assistant.common.wordlists import WEEKDAYS
     said = (getattr(item, "source", "") or "").strip() or f"{item.time or ''} {item.text or ''}"
-    if (intent.start_time[:5] >= f"{now:%H:%M}" or not re.search(r"\d|\b(?:noon|half|quarter|o'?clock)\b", said)
+    if (intent.start_time[:5] >= f"{now:%H:%M}" or not re.search(r"\bat\s+\d|\d\s*[ap]\.?m|\d:\d|\b(?:noon|half|quarter|o'?clock)\b", said, re.I)
             or re.search(r"\b(?:today|tonight|now|start(?:s|ing)?|from)\b", said, re.I)):
         return
-    names = {str(d).lower() for d in getattr(intent, "recur_days", None) or []} or {WEEKDAYS[now.weekday()]}
-    ahead = {"daily": 1, "weekly": next((n for n in range(1, 8) if WEEKDAYS[(now.weekday() + n) % 7] in names), 7)}.get(intent.recurrence)
+    names = {str(d).lower() for d in getattr(intent, "recur_days", None) or []} or {w for w in WEEKDAYS if re.search(rf"\b{w}s?\b", said, re.I)}
+    ahead = {"daily": 1, "weekly": next((n for n in range(1, 8) if WEEKDAYS[(now.weekday() + n) % 7] in names), 0)}.get(intent.recurrence)
     if ahead:
         from assistant import observance
         first = now.date() + _dt.timedelta(days=ahead)

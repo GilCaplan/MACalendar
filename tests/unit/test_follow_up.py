@@ -212,6 +212,7 @@ def test_a_series_begins_at_an_hour_still_to_come(monkeypatch):
     assert first("gym every friday at 5pm", "weekly", "17:00") == "2027-01-01"
     assert first("yoga every tuesday and friday at 7am", "weekly", "07:00", ["tuesday", "friday"]) == "2026-12-29"
     assert first("gym every friday at 9pm", "weekly", "21:00") == first("water the plants every friday", "weekly", "09:00") == "2026-12-25"
+    assert first("budget review every week at 9:15", "weekly", "09:15") == first("moving day every friday until the 21st", "weekly", "09:00") == "2026-12-25"
     assert first("gym every friday at 5pm starting today", "weekly", "17:00") == "2026-12-25"
 
 
