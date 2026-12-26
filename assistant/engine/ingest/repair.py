@@ -157,9 +157,12 @@ _FRAME_REPAIRS = [
     (re.compile(r"\b(\d{1,2}:\d\d(?:\s?[ap]m)?|\d{1,2}\s?[ap]m)\s+((?:\d{1,3}|an|one|two|three|half\s+an)\s+(?:minutes|mins|hours?|hrs?))(?=\s*(?:$|[,.;]|with\b|at\b|on\b|in\b(?!\s+advance)))", re.I), r"\1 for \2"),
     # the journey is not known, the hour it starts is; this listed the whole day
     (re.compile(r"^\s*(?:what\s+time|when)\s+(?:do|should|must)\s+(?:i|we)\s+(?:(?:need|have)\s+to\s+)?(?:leave|set\s+off|head\s+out)\s+for\s+(?=(?:the|my|our)\s+\S)", re.I), "when is "),
+    # two printed hours are a timetable's: "train at 8:10 arriving 9:35" left at 20:10 (Gil, 2026-12-26)
+    (re.compile(r"\b(?:at\s+|from\s+)?0?([1-9]:\d\d),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}:\d\d)(?!\s?[ap]\.?m\b)", re.I),
+     lambda m: f"from {m[1]} to {m[2]}" if re.search(r"\b(?:afternoon|evening|night|tonight)\b", m.string, re.I) else f"from {m[1]} am to {int(m[2].split(':')[0]):02d}:{m[2].split(':')[1]}" + (" am" if int(m[2].split(':')[0]) < 12 else "")),
     # the arrival is the end: "flight at 6:40am landing 11:05" ended after an hour (2026-12-26)
     (re.compile(r"\b(?:at\s+|from\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives|getting\s+(?:in|there))\s+(?:at\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I), r"from \1 to \2"),
-    (re.compile(r"^\s*(train|bus|ferry)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
+    (re.compile(r"^\s*(train|bus|ferry|flight)\s+to\s+(?=\S.*\bfrom\s+\d\S*\s+to\s+\d)", re.I), r"add \1 to "),
     # "i'm away january 24 until the 28th"
     (re.compile(rf"^\s*(?:i\s*['\u2019]?m|i\s+am|we\s*['\u2019]?re|we\s+are)\s+(?:going\s+to\s+be\s+)?(?:on\s+)?(away|abroad|vacation|holiday|out\s+of\s+(?:the\s+)?office)\s+(?=\S.*(?:\d|{_A_DAY}))", re.I), r"add \1 "),
     # "reading" and "walk" begin a question or a command, and were no name for anything
@@ -373,6 +376,11 @@ _WORD_REPAIRS = {
     # one (test_ingest_frames) — the calendar readers accept them instead.
     "calandar": "calendar",
 }
+#: The nouns most events are named by, a letter out: "dentst" and "meetng" became the name
+#: (Gil, 2026-12-26). Only a word no dictionary and no saved name knows is touched.
+_COMMON_NOUNS = ("appointment", "birthday", "breakfast", "dentist", "doctor", "groceries", "haircut", "interview",
+                 "meeting", "passport", "pharmacy", "physio", "practice", "prescription", "presentation", "rehearsal",
+                 "restaurant", "supermarket", "workout")
 _WORD_REPAIR_RE = re.compile(r"\b(" + "|".join(_WORD_REPAIRS) + r")\b", re.I)
 
 
@@ -518,6 +526,9 @@ def repair_day_words(text: str) -> str:
         said, word, before = m[0], m[0].lower(), last[0]
         last[0] = word
         right = _DAYS_FAR_OUT.get(word)
+        if not right and len(word) > 4 and known and word not in known and word not in _COMMON_NOUNS and said == word:
+            near = [n for n in _COMMON_NOUNS if _one_letter_out(word, n)]
+            right = near[0] if len(near) == 1 and not word.endswith("s") else None
         if not right and len(word) > 4 and known and word not in known and word not in _DAY_WORDS and word.rstrip("s") not in _DAY_WORDS:
             near = [d for d in _DAY_WORDS if _one_letter_out(word, d)]
             if len(near) == 1 and (word.endswith("day") or before in _BEFORE_A_DAY):
@@ -789,6 +800,8 @@ def is_ignorable(raw_text: str, extra_phrases: list[str] | None = None) -> bool:
     if not (raw_text or "").strip():
         return True
     text = _peel_stop_keywords(raw_text, extra_phrases)
+    if _HELLO.match(text) or _THANKS.match(text):
+        return True
     return is_trivial_transcript(text) and not is_follow_up(text)
 
 
@@ -812,6 +825,19 @@ ENGLISH_ONLY = "I only understand commands in English for now."
 def another_language(text: str) -> bool:
     """Two words or more in other letters, and none in ours."""
     return not re.search(r"[A-Za-z]", text or "") and len(re.findall(r"[^\W\d_]{2,}", text or "")) > 1
+
+
+_HELLO = re.compile(r"^\W*(?:hello|hi|hey|good\s+(?:morning|afternoon|evening))(?:\s+there)?\W*$", re.I)
+_THANKS = re.compile(r"^\W*(?:ok(?:ay)?\W+)?(?:thanks|thank\s+you|cheers)(?:\s+(?:a\s+lot|so\s+much|very\s+much))?\W*$", re.I)
+
+
+def small_talk(typed: str) -> str:
+    """What to say to something typed that asks for nothing (Gil, 2026-12-26: "hello" got an
+    empty reply). Only typed: a silent recording often comes back as "Thank you."."""
+    if _THANKS.match(typed):
+        return "You're welcome."
+    from assistant.actions.calendar.questions import SAID
+    return ("Hello. " if _HELLO.match(typed) else "") + SAID["help"] if re.search(r"\w", typed) else ""
 
 
 def is_trivial_transcript(text: str) -> bool:

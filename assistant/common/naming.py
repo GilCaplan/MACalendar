@@ -71,3 +71,14 @@ def keep_capitals(intent, said: str) -> None:
             setattr(intent, field, _capitals(value, said))
         elif value and isinstance(value, list):
             setattr(intent, field, [_capitals(v, said) if isinstance(v, str) else v for v in value])
+
+
+def did_you_mean(said: str, titles) -> str:
+    """" Did you mean 'Dentist'?" for "dentst", or nothing: what is offered when no name matched."""
+    want, best = re.findall(r"\w+", (said or "").lower()), (0.75, "")
+    for title in titles:
+        have = re.findall(r"\w+", title.lower())
+        for i in range(max(len(have) - len(want), 0) + 1):          # "dentst" beside "dentist with noa"
+            near = SequenceMatcher(None, " ".join(want), " ".join(have[i:i + len(want)])).ratio()
+            best = max(best, (near, title), key=lambda b: b[0])
+    return f" Did you mean '{best[1]}'?" if best[1] and want else ""

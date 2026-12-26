@@ -4065,6 +4065,7 @@ def _slots_read(span, action_name: str, temporal: dict) -> dict:
             slots["list_name"] = "all"
         else:
             slots["list_name"] = "today"
+            slots["and_general"] = not re.search(r"\b(?:today|tonight)\b", span_lower)
         if not asked and (m := re.search(r"\b(?:my|the|our)\s+(?!to-?do\b)([a-z]+)\s+list\b", span_lower)) \
                 and m[1] not in ("general", "whole", "full", "entire", "task", "today", "todo"):
             # not a list of theirs: what is TAGGED so, as "add bread to the shopping list" is

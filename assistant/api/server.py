@@ -661,6 +661,9 @@ def create_app() -> Flask:
                            current_view=current_view, trace_run=trace_run,
                            supports_edit=supports_edit,
                            supports_confirm=supports_confirm)
+        if arrived == "text" and resp.get("parse") == "ignored" and not resp.get("message"):
+            from assistant.engine.ingest.repair import small_talk
+            resp["message"] = small_talk(transcript)
         # How the command arrived — spoken or typed — for History (TASKS 63,
         # DEVQA Q97). HTTP metadata about the request, stamped on the memory
         # row the engine wrote; "" (a retry, an old client) leaves it unknown.
