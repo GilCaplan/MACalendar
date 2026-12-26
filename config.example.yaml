@@ -2,9 +2,10 @@ hotkey:
   modifiers: ["cmd", "shift"]
   key: "space"
 
-# "whisper" = free, local, runs on your Mac (no internet needed)
-# "google"  = free tier, requires internet
-stt_engine: "whisper"    # "mlx" = Whisper on Apple GPU via mlx-whisper (fastest on M-series)
+# Speech to text, local either way:
+# "whisper" = on the processor, any computer
+# "mlx"     = on the graphics chip of an Apple Silicon Mac (the installer sets it there)
+stt_engine: "whisper"
 
 whisper:
   model_size: "base"       # tiny | base | small | medium | large-v3
@@ -94,7 +95,7 @@ audio:
 
 tts:
   mute: false          # set to true to disable voice output
-  voice: "Samantha"    # run `say -v ?` to list all available voices
+  voice: "Samantha"    # Mac only: run `say -v ?` to list all available voices
   rate: 200            # words per minute
 
 # iPhone API server settings
