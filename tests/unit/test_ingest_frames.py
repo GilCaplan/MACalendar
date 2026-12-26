@@ -175,6 +175,12 @@ def test_how_long_a_series_runs(said, read):
     ("is tuesday free", "am i free on tuesday"),                                                  # an event called "Free"
     ("is tomorrow evening free?", "am i free tomorrow evening"),
     ("is the tuesday class free", "is the tuesday class free"),
+    ("add bread milk eggs and cheese", "add bread, milk, eggs and cheese"),
+    ("add milk eggs and olive oil to my shopping list", "add milk, eggs and olive oil to my shopping list"),
+    ("buy tuna salad and bread", "buy tuna salad and bread"), ("buy coffee cake milk and eggs", "buy coffee cake milk and eggs"),
+    ("add garlic bread milk and eggs", "add garlic bread milk and eggs"), ("add milk and eggs", "add milk and eggs"),
+    ("add bread rent and milk", "add bread rent and milk"),
+    ("remind me on friday that rent is due", "remind me on friday about rent"),                    # a to-do called "rent is"
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read

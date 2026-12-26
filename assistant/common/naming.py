@@ -30,11 +30,14 @@ def says(part: str, whole: str) -> bool:
     return bool(part) and re.search(rf"(?<!\w){re.escape(part)}(?:e?s|'s|ing)?(?!\w)", whole) is not None
 
 
+_WHICH = re.compile(r"\s*(?:the\s+|my\s+)?(second|third|fourth|fifth|last|other)\s+\w", re.I)
 _WHOM = re.compile(r"\b(?:with|for|to|from)\s+(?:(?:the|my|our|an?)\s+)*(\w{2,})")
 
 
 def for_another(said: str, title: str) -> bool:
     """Both say who or where it is for, and they differ: "buy a gift for dana" is not
     "Buy a birthday gift for Maya", however much of the rest is the same."""
+    if (nth := _WHICH.match(said)) and not says(nth[1].lower(), title.lower()):
+        return True                 # "cancel the second yoga" took off the first
     mine, its = _WHOM.findall(said.lower()), _WHOM.findall(title.lower())
     return bool(mine and its) and not any(mostly_named({w}, title) for w in mine)

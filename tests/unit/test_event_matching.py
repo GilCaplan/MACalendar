@@ -186,7 +186,7 @@ def test_with_is_no_part_of_the_name():
 @pytest.mark.parametrize("said, title, same", [
     ("buy a gift for dana", "Buy a birthday gift for Maya", False), ("buy a gift for maya", "Buy a birthday gift for Maya", True),
     ("flight to paris", "Flight to Lisbon", False), ("lunch with prya", "Lunch with Priya Raman", True),
-    ("lunch with priya", "Lunch", True)])
+    ("lunch with priya", "Lunch", True), ("second yoga", "yoga", False), ("second eye test", "Second eye test", True)])
 def test_whom_it_is_for_decides(said, title, same):
     from assistant.common.naming import for_another
     assert for_another(said, title) is not same
