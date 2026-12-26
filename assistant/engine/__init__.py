@@ -1524,6 +1524,16 @@ def _recheck_not_found(state: EngineState, cfg, item) -> tuple | None:
             intent.due_date = resolve_date(state.text, clock.today()) or intent.due_date
             if not named_other_list(state.text):
                 intent.list_name = todo_list_for(state.text, intent.due_date, clock.today())
+        if action == "create_event":
+            # nor its details: "move the couch on sunday" was 9 to 5, at "Home"
+            import re
+
+            from assistant.engine.decompose_validate.object_rules import _states_its_end
+            if intent.location and not all(w in state.text.lower() for w in re.findall(r"\w{3,}", intent.location.lower())):
+                intent.location = None
+            if intent.start_time and not _states_its_end(state.text) and not re.search(r"\b(?:morning|afternoon|evening|night|day)\b", state.text, re.I):
+                hour, minute = intent.start_time.split(":")[:2]
+                intent.end_time = f"{int(hour) + 1:02d}:{minute}" if int(hour) < 23 else "23:59"
         return action, intent
     if candidates and state.trace:
         state.trace.step(LLM, "LLM", "Agrees — the target really is missing", ok=False)

@@ -103,6 +103,10 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*remind\s+me\s+((?:on\s+(?:my|the)\s+way\s+(?:home|to\s+work|back)|when\s+i(?:'m|\s+am|\s+get)\s+(?:home|to\s+work|back|at\s+work)))\s*,?\s+to\s+(\S.*?)[\s.!]*$", re.I), r"remind me to \2 \1"),
     # "delete physio and delete yoga": one verb for both, as "delete physio and yoga" is read
     (re.compile(r"^(\s*(?:please\s+)?(delete|cancel|remove)\s+(?!.*\b(?:day|today|tonight|tomorrow|week|\w+day|list|from|at|on)\b)\S+(?:\s+\S+){0,3}?)\s*,?\s+and\s+(?:then\s+)?\2\s+(?=\S+(?:\s+\S+){0,3}[\s.!]*$)", re.I), r"\1 and "),
+    # "longer by 15 minutes" made it 15 minutes long
+    (re.compile(rf"^(\s*(?:please\s+)?make\s+\S.*?)\s+(longer|shorter)\s+by\s+({_AMOUNT})", re.I), r"\1 \3 \2"),
+    # "a weekly call with tomas on wednesdays" was a series called "tomas"
+    (re.compile(r"\b(an?)\s+weekly\s+(\S+(?:\s+(?!on\b)\S+){0,5}?)\s+on\s+((?:sun|mon|tues|wednes|thurs|fri|satur)day)s?\b(?!\s*(?:,|and\b|or\b|&))", re.I), r"\1 \2 every \3"),
     # "january 15 lands at 11pm" was read as from 15:00 to 23:00, on the 1st
     (re.compile(r"\b((?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?),?\s+(?:and\s+)?(?:landing|arriving|lands|arrives)\s+at\s+(?=\d)", re.I), r"\1 at "),
     # "tuesday 19:30 90 minutes" lasted an hour
@@ -357,9 +361,10 @@ def _say_from(text: str) -> str:
         return text
     m = found[0]
     a, b = int(m["a"]), int(m["b"])
-    if not (m["am"] or m["bm"] or m["ax"] or m["bx"]) or not (0 < a < 24 and 0 < b < 24) or _BEFORE_HOURS.search(text[:m.start()]):
+    # with no am, pm or minutes, a day right after says these are hours: "3 to 4 on monday" was friday 4 to 5
+    if not (m["am"] or m["bm"] or m["ax"] or m["bx"] or re.match(rf",?\s*(?:on\s+)?{_A_DAY}\b", text[m.end():], re.I)) or not (0 < a < 24 and 0 < b < 24) or _BEFORE_HOURS.search(text[:m.start()]):
         return text
-    if a in (5, 10, 20) and not (m["am"] or m["ax"] or m["bm"]) and b < a:
+    if a in (5, 10, 20) and m["to"] == "to" and not (m["am"] or m["ax"] or m["bm"]) and b < a:
         return text
     head = re.sub(r"\b(?:at|for)\s+$", "", text[:m.start()], flags=re.I)
     return f"{head}from {text[m.start():m.start('to')].strip()} to {text[m.start('b'):]}"

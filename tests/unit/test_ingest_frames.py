@@ -161,6 +161,15 @@ def test_how_long_a_series_runs(said, read):
     ("mail it at 6:30pm 4 hours in advance", "mail it at 6:30pm 4 hours in advance"),
     ("gym at 6pm 2 hours after lunch", "gym at 6pm 2 hours after lunch"),
     ("what time do i need to leave for the dentist", "when is the dentist"),                      # the whole day was listed
+    ("meeting with dana 3 to 4 on monday", "meeting with dana from 3 to 4 on monday"),            # friday, 4 to 5
+    ("meeting with dana 3-4 on monday", "meeting with dana from 3 to 4 on monday"),
+    ("change the meeting 3 to 4 on monday", "change the meeting 3 to 4 on monday"),
+    ("read pages 3 to 4 on monday", "read pages 3 to 4 on monday"),
+    ("buy 3 to 4 apples on monday", "buy 3 to 4 apples on monday"),
+    ("make the piano lesson longer by 15 minutes", "make the piano lesson 15 minutes longer"),    # made it 15 minutes
+    ("add a weekly call with tomas on wednesdays at 11am", "add a call with tomas every wednesday at 11am"),
+    ("cancel the weekly update on monday", "cancel the weekly update on monday"),
+    ("a weekly run on mondays and fridays", "a weekly run on mondays and fridays"),
     ("two days a week from monday", "two days a week from monday")])
 def test_the_days_themselves(said, read):
     assert repair_command_frames(said) == read
