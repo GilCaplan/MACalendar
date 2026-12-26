@@ -618,6 +618,12 @@ _PART_OF_IT = re.compile(
     r"|january|february|march|april|may|june|july|august|september|october|november|december|\d+(?:st|nd|rd|th))\b", re.I)
 
 
+def _to_seven_or_eight(text: str) -> bool:
+    from assistant.engine.decompose_validate.resolve import _EVENING, _MORNING
+    return bool(re.search(r"\b(?:to|at)\s+(?:0?[78](?::\d\d)?|seven|eight)\b(?!\s*[ap]\.?m\b|\s*(?:minutes|hours|people)|[:/]\d)", text, re.I)
+                and not _EVENING.search(re.sub(r"\b(?:dinner|supper|drinks)\b", "", text, flags=re.I)) and not _MORNING.search(text))
+
+
 def _rule_the_whole_series(state, item, action: str, intent, only: bool) -> None:
     """"Cancel all yoga classes" took one off the calendar and left the rest (2026-12-26, Q98)."""
     text = (state.text if only else item.text) or ""
@@ -666,6 +672,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
     (r"set\s+(?:me\s+)?(?:an?|the|my)\s+alarm\s+(?:for|at)\s+(?:\d|noon|midnight|half|quarter)", "I can't set an alarm. Say \"remind me at\", the hour and what for"),
+    (r"(?!remind\b)\S.*\s(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s+or\s+(?:on\s+)?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s*[.!]?\s*$", "I need one day. Say which"),
     # each was booked, or filed as a to-do called by the whole sentence (2026-12-26)
     (r"invite\s+\S+(?:\s+(?:and\s+)?\S+){0,3}?\s+to\s+(?:the|my|our)\s+(?!.*(?:\d|day\b|tonight|tomorrow|\b(?:next|this)\b))\S", "I can't invite someone to an event by voice. Open it to add them"),
     (r"split\s+(?:the|my|our)\s+\S.*?\s+(?:into|in)\s+(?:two|three|half|\d)\b(?!.*\b(?:tasks?|to-?dos?|lists?)\b)", "I can't split an event. Add the second one and say when it is"),
@@ -720,6 +727,9 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
         if _rule_only_when_told(state, item, action, len(pairs) == 1):
             continue
         _rule_the_whole_series(state, item, action, intent, len(pairs) == 1)
+        if action == "update_event" and _to_seven_or_eight((state.text if len(pairs) == 1 else item.text) or ""):
+            intent.either_half = True                    # Q28: its own hour settles which
+            item.slots.pop("assumed_pm", None)
         # the front door's item is its title alone: "mark DO the laundry as done" is no question
         text = ((state.text if len(pairs) == 1 else item.text) or "").strip()
         asks = bool(text.endswith("?")) or bool(_QUESTION_START.match(text))

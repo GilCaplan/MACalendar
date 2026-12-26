@@ -34,7 +34,7 @@ _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
     (rf"^(?:do\s+(?:i|we)\s+have|have\s+i\s+got|is\s+there|are\s+there)\s+(?:anything|something|any\s+plans|plans|any\s+meetings?|any\s+events?)\s+with\s+{_NAME}{_END}", "any"),
     (rf"^what(?:{_IS}|\s+(?:do\s+(?:i|we)\s+have|am\s+i\s+doing)\s+)(?:right\s+|straight\s+)?after\s+{_NAME}{_END}", "after"),
     (rf"^what(?:{_IS}|\s+(?:do\s+(?:i|we)\s+have|am\s+i\s+doing)\s+)(?:right\s+|just\s+)?before\s+{_NAME}{_END}", "before"),
-    (rf"^who\s+(?:am|are)\s+(?:i|we)\s+(?:having\s+|doing\s+)?{_NAME}\s+with{_END}", "who"),
+    (rf"^who\s+(?:am|are)\s+(?:i|we)\s+(?:having\s+|doing\s+)?{_NAME}\s+with(?:\s+(?:on\s+)?(?:today|tonight|tomorrow|(?:sun|mon|tues|wednes|thurs|fri|satur)day))?{_END}", "who"),
     (rf"^did\s+(?:i|we)\s+(?:already\s+)?(?:add|book|schedule|put\s+in|save)\s+{_NAME}(?:\s+(?:already|yet))?{_END}", "any"),
     (rf"^is\s+(?:the|my|our)\s+(?P<name>[^?]+?)\s+at\s+{_THIS_OR_THAT}", "when"),
     (rf"^do\s+(?:i|we)\s+(?:still\s+)?have\s+(?!to\b){_NAME}{_END}", "any")))
