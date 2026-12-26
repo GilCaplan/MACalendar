@@ -153,6 +153,8 @@ struct WeekView: View {
                                 .onChange(of: weekCounts) { counts in     // its own value: `weekCounts` here is still the old week's
                                     if !landedOnEvents { land(days, visible: daysInView(outer.size), counts: counts) }
                                 }
+                                // Upright again, the scroll view is back at Sunday: seven days had nothing to scroll.
+                                .onChange(of: daysInView(outer.size)) { shown in if shown < 7 { showSelected(days) } }
                                 .onChange(of: settings.weekScrollStart) { _ in land(days, visible: daysInView(outer.size)) }
                             }
                         }
