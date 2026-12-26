@@ -374,7 +374,7 @@ def test_by_noon_keeps_its_day(say, fresh_calendar):
 
 
 @pytest.mark.parametrize("said, hours", [
-    ("make the kickoff start at 4 and end at 6", ("16:00", "18:00")), ("move the kickoff to 9 to 11", ("09:00", "11:00")),
+    ("make the kickoff from 4 to 6", ("16:00", "18:00")), ("make the kickoff start at 4 and end at 6", ("16:00", "18:00")), ("move the kickoff to 9 to 11", ("09:00", "11:00")),
     ("move the kickoff to 9am until 10am", ("09:00", "10:00")), ("change kickoff to monday 2026-12-28 at 4 and end at 6", ("16:00", "18:00")), ("the kickoff should last two hours", ("15:00", "17:00"))])
 def test_both_ends_of_a_change(say, fresh_calendar, said, hours):
     say("add kickoff on monday at 3")
@@ -415,3 +415,11 @@ def test_a_deleted_event_already_over_is_dated(say, fresh_calendar):
     fresh_calendar.create_event_from_dict({"title": "Coffee", "date": "2026-12-22", "start_time": "10:00", "end_time": "11:00"})
     assert "already over" in say("cancel the coffee")
     assert not fresh_calendar.search_events("coffee")
+
+
+def test_whatever_is_at_an_hour(say, fresh_calendar):
+    say("add eye test on tuesday at 2pm")
+    say("cancel whatever I have on tuesday")                              # no hour: nothing is guessed
+    assert _at(fresh_calendar, "eye test")
+    say("cancel whatever I have on tuesday at 2")
+    assert not _at(fresh_calendar, "eye test")
