@@ -251,6 +251,19 @@ _FRAME_REPAIRS = [
     (re.compile(r"^\s*is\s+((?:the\s+|my\s+|our\s+)?(?!(?:it|that|this|there)\b)\S+(?:\s+\S+){0,3}?)\s+still\s+(?:on|happening|going\s+ahead)[\s?.!]*$", re.I), r"when is \1"),
     # "what's left to do today" told the events only, and there were to-dos due (2026-12-26)
     (re.compile(r"^\s*what(?:'s|\s+is|\s+do\s+i\s+have)?\s+(?:still\s+)?(?:left\s+(?:for\s+me\s+)?to\s+do|(?:needs?|has|have)\s+(?:to\s+be\s+done|doing))\s+(today|tomorrow|this\s+week)[\s?.!]*$", re.I), r"what do I have to do \1"),
+    # "an event called team sync on monday at 4" was called "event called team sync", said either way round (2026-12-26)
+    (re.compile(rf"^\s*(?:please\s+)?(?:(?:can|could)\s+you\s+)?(?:add|create|make|schedule|book|set(?:\s+up)?|put(?:\s+in)?)\s+(?:me\s+)?(?:an?|the|my)\s+(?:new\s+)?(?:calendar\s+)?(?:event|meeting|appointment|call|session)"
+                rf"(?P<w1>(?:\s+(?:(?:on|at|for|from|to|until|this|next|every)\s+)*(?:{_DIGIT_HOUR}|{_A_DAY}|morning|afternoon|evening|night|in\s+the\s+(?:morning|afternoon|evening)))*),?\s+(?:called|named|titled|entitled)\s+"
+                rf"(?P<name>[^,;:?!]+?)(?P<w2>(?:\s+(?:on|at|for|from|every|next|this)\s+(?:\d|the\s+\d|noon|half|quarter|{_A_DAY}|week|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)|\s+{_A_DAY}\b).*)?[\s.!]*$", re.I),
+     lambda m: f"add {m['name']} to my calendar" if not m["w1"] and not m["w2"] else f"add {m['name']}{re.sub(r'(?i)^ for (?=[0-9])', ' at ', m['w1'] or '')}{m['w2'] or ''}"),
+    (re.compile(r"^\s*(?:please\s+)?(?:add|create|make|set)\s+an?\s+(?P<p>high|medium|low|urgent)(?:[-\s]+priority)?\s+(?:task|to-?\s?do|item)\s+(?:to|for|called)\s+(?P<what>\S.*?)[\s.!]*$", re.I),
+     lambda m: f"add a task to {m['what']} with {'high' if m['p'].lower() == 'urgent' else m['p']} priority"),
+    (re.compile(r"^\s*(?:please\s+)?(?:add|create|make|set(?:\s+up)?)\s+(?:me\s+)?(?:an?|the)\s+(?:new\s+)?(?:task|to-?\s?do|reminder)\s+(?:called|named|titled|entitled)\s+(?=\S)", re.I), "add a task to "),
+    (re.compile(r"^\s*(add|put)\s+(\S.*?)\s+(to|on)\s+(today|tomorrow)(?:'?s)\s+(?:to-?\s?do\s+|task\s+)?list[\s.!]*$", re.I), r"\1 \2 \3 my list for \4"),
+    (re.compile(r"^\s*how\s+many\s+(tasks|to-?\s?dos)\s+(?:do\s+i\s+have|are\s+there)(?:\s+(?:left|open|in\s+total|on\s+my\s+lists?))?[\s?.!]*$", re.I), r"show me all my \1"),
+    # two things to buy, the first in a container: "loaves of bread and a dozen eggs ×2" (2026-12-26)
+    (re.compile(r"^(\s*(?:please\s+)?(buy|get|pick\s+up)\s+(?:an?|one|two|three|four|five|six|\d+)\s+(?:loa(?:f|ves)|bottles?|cans?|bags?|box(?:es)?|pack(?:et)?s?|cartons?|jars?|bunch(?:es)?|rolls?|tubes?|kilos?|pounds?|lit(?:er|re)s?)\s+of\s+"
+                r"(?!(?:mac|salt|fish|cookies|peanut|bread)\s+and\s+(?:cheese|vinegar|pepper|chips|cream|butter|jelly)\b)[a-z]+(?:\s+[a-z]+)?)\s+and\s+(?!(?:then|to|also|buy|get|pick|call|go|send|make|take|bring|put|clean|remind|add)\b)(\S[^,]*)$", re.I), r"\1 and \2 \3"),
     # "physio is at 4 now" booked "physio is" (2026-12-26)
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+at\s+({_DIGIT_HOUR})\s+(?:now|instead)[\s.!]*$", re.I), r"move \1 to \2"),
     (re.compile(rf"^\s*(?!{_ASKS})([^,;:.?!]+?)\s+(?:is|will\s+be)\s+({_AMOUNT})(?:\s+long)?\s+((?:on\s+)?{_A_DAY})[\s.!]*$", re.I), r"make \1 \3 \2 long"),
