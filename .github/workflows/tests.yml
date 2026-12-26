@@ -416,6 +416,11 @@ jobs:
       - name: Config
         run: cp config.example.yaml config.yaml
 
+      # The app builds it on its own and stays quiet when it cannot: a function
+      # removed on 2026-12-24 was still called, and nobody saw it for two days.
+      - name: The magic-words helper builds
+        run: mac/MagicWords/build.sh
+
       - name: macOS-only tests
         env:
           QT_QPA_PLATFORM: offscreen

@@ -47,6 +47,7 @@ final class MacLoader {
     private var waits: [String: Date] = [:]
     private var panel: NSPanel?
     private var timer: Timer?
+    private var demoUntil: Date?
 
     static func objects(_ cfg: EggLoaderConfig, _ s: EggSettings) -> [EggObject] {
         cfg.objects.compactMap { id in s.objects.first { $0.id == id } }
@@ -54,6 +55,8 @@ final class MacLoader {
 
     func begin(_ id: String) { waits[id] = Date(); tick() }
     func end(_ id: String) { waits[id] = nil; tick() }
+    /// Settings' "Show the taking a while screen": for four seconds.
+    func demo() { demoUntil = Date().addingTimeInterval(4); tick() }
 
     /// Show or hide the big loader; polls while anything is waiting.
     private func tick() {
@@ -62,10 +65,11 @@ final class MacLoader {
         let oldest = waits.values.min()
         let stuck = cfg.enabled && cfg.stuckAfter > 0 && !cfg.objects.isEmpty
             && (oldest.map { now.timeIntervalSince($0) >= cfg.stuckAfter } ?? false)
-        if stuck { show(cfg) } else { panel?.orderOut(nil) }
+        let demo = (demoUntil ?? .distantPast) > now
+        if stuck || demo { show(cfg) } else { panel?.orderOut(nil) }
         timer?.invalidate()
         timer = nil
-        if !waits.isEmpty {
+        if !waits.isEmpty || demo {
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { _ in
                 MainActor.assumeIsolated { MacLoader.shared.tick() }
             }
