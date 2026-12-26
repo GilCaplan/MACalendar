@@ -191,7 +191,7 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     named = [i for i, w in enumerate(_WEEKDAYS) if re.search(rf"\b{w}s?\b", q)]
     if len(named) == 1:
         ahead = (named[0] - today.weekday()) % 7
-        if re.search(rf"\blast {_WEEKDAYS[named[0]]}\b", q):
+        if re.search(rf"\blast {_WEEKDAYS[named[0]]}\b", q) or ahead and (_DONE.search(q) or re.search(r"\b(?:was|were)\b", q)):       # "what did I do on Tuesday" is the one behind
             return at(ahead - 7 if ahead else -7)
         return at(ahead)
     named = [i for i, w in enumerate(_MONTHS) if re.search(rf"\b(?:in|for|of|during) {w}\b", q)]
@@ -249,13 +249,17 @@ _SMALL = re.compile(r"(?:(?:ok(?:ay)?|great|cool|nice|perfect|thanks?(?: you)?(?
 #: a clause that asks for something to be made or moved; deleting is left to the model and the engine,
 #: never offered from words alone (a guess at what to delete is the one guess not allowed)
 _CHANGE = re.compile(r"^(?:(?:please|pls|also|and|then|can you|could you|would you|will you)[\s,]+)*"
-                     r"((?:add|put|book|schedule|create|set up|plan(?! (?:my|the|our) (?:\w+day|day|week|weekend|month|morning|afternoon|evening)\b)|remind me|move|reschedule|push)\b.+)$", re.I)
+                     r"((?:add|put|book|schedule|create|set up|plan(?! (?:my|the|our) (?:\w+day|day|week|weekend|month|morning|afternoon|evening)\b)|remind me(?! (?:what|when|where|who|how|which|why|if|whether)\b)|move|reschedule|push)\b(?! (?:something|anything|one of|some of)\b).+)$", re.I)
 _SPLIT = re.compile(r"([?!;\n]+|\.(?:\s+|$)|,?\s+\b(?:also|and also|and then)\b\s+)", re.I)
 _REQUEST = re.compile(r"(?:(?:also|and|then)[\s,]+)*(?:please|pls|can|could|would|will)\b", re.I)
 #: these ask for a change whatever follows; "plan", "put", "book" and "schedule" have other uses
 _PLAINLY = re.compile(r"(?:add|remind me|reschedule|move(?! on\b))\b", re.I)
 _HOUR = re.compile(r"\bat \d|\d:\d\d|\b\d{1,2}\s*[ap]\.?m\b|\b(?:noon|midnight|morning|afternoon|evening|night)\b", re.I)
 _THAT_DAY = re.compile(r"\b(?:that day|on that day|the same day)\b", re.I)
+
+
+#: "make it 2": which one, only the conversation knows, and the engine would take the last thing touched
+UNNAMED = re.compile(r"(?:(?:actually|no|sorry|ok(?:ay)?|and|then|so|now|please|can you|could you)[\s,]+)*(?:make|move|change|set|push|cancel|delete|reschedule|remove|call) (?:it|that|this|them|those)\b", re.I)
 
 
 def change_asked(question: str, today: _dt.date) -> str:
@@ -279,6 +283,8 @@ def change_asked(question: str, today: _dt.date) -> str:
                 continue
             if not (named and named[0] == named[1] or _HOUR.search(m[1]) or _THAT_DAY.search(m[1])):
                 continue
+        if UNNAMED.match(m[1]):
+            continue
         said = " ".join(m[1].split())
         if span and span[0] == span[1]:
             day = f"{_WEEKDAYS[span[0].weekday()].title()} {span[0].day} {_MONTHS[span[0].month - 1].title()}"

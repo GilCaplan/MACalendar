@@ -693,13 +693,15 @@ def test_overlaps_overdue_and_a_named_time_are_worked_out_for_the_model(db):
         seen = tools.glance(db, ALL, TODAY)
         assert f"Friday {day}: Board meeting 14:00-15:30 and Call with Ravid 15:00-15:30" in seen
         assert "Overdue, due before today: Send the invoice\n" in seen + "\n" and "Water the ferns" not in seen.split("Overdue")[1].split("\n")[0]
-        busy = tools.glance(db, ALL, TODAY, None, "Am I free on Friday at 2pm?")
+        def near(q):
+            return "\n".join(tools.asked_also(db, ALL, q, TODAY, []))
+        busy = near("Am I free on Friday at 2pm?")
         assert "at 14:00 on Friday " + day + " you are in Board meeting 14:00-15:30, so you are NOT free then" in busy
-        assert "at 12:00 on Friday " + day + " nothing is booked" in tools.glance(db, ALL, TODAY, None, "free on friday at 12:00?")
-        moved = tools.glance(db, ALL, TODAY, None, "What if I moved the haircut on Friday to 15:00?")
+        assert "at 12:00 on Friday " + day + " nothing is booked" in near("free on friday at 12:00?")
+        moved = near("What if I moved the haircut on Friday to 15:00?")
         assert f"Haircut moved to 15:00-15:30 on Friday {day} would overlap Board meeting 14:00-15:30; Call with Ravid 15:00-15:30" in moved
-        assert "would overlap nothing" in tools.glance(db, ALL, TODAY, None, "what if I move the haircut on friday to 17:00")
-        assert "Worked out for the question" not in tools.glance(db, ALL, TODAY, None, "what's on friday?")
+        assert "would overlap nothing" in near("what if I move the haircut on friday to 17:00")
+        assert "Worked out for the question" not in near("what's on friday?")
     finally:
         for i in made:
             db.delete_event(i)
@@ -840,6 +842,8 @@ def test_an_offer_is_one_command_and_said_as_an_offer(st, db):
     ("Change Dinner with Tomas to Cafe Birch", "Change the dinner place to Cafe Birch.", "change the location of Dinner with Tomas to Cafe Birch"),
     ("Change Dinner to Supper", "Call the dinner Supper", "Change Dinner to Supper"),
     ("move yoga to Thursday, does that clash with anything", "", "move yoga to Thursday"),
+    ("Move Dinner to Wednesday at 8:00", "Move the dinner to 8 on Wednesday", "Move Dinner to Wednesday at 8"),
+    ("Move Dinner to 20:00", "Move the dinner to 8", "Move Dinner to 20:00"), ("Book gym at 8:00 am", "gym at 8", "Book gym at 8:00 am"),
     ("add milk and what is left", "", "add milk"), ("cancel yoga and move piano to 5", "", "cancel yoga and move piano to 5")])
 def test_an_offered_command_is_put_as_the_engine_reads_it(said, asked, want):
     assert checks.command(said, asked) == want
@@ -866,6 +870,42 @@ def test_the_next_free_evening_is_worked_out(db, booked):
     said = "\n".join(tools.asked_also(db, ALL, "when is my next free evening?", monday, []))
     assert "evenings with nothing on (18:00 to 23:00): Wednesday 2033-05-04" in said
     assert not any("nothing on (" in x for x in tools.asked_also(db, ALL, "am I free this evening?", monday, []))
+
+
+def test_an_offer_names_the_thing_it_is_about(st, db):
+    """"Actually make it 2" was offered as just that, about whatever the engine last touched (2026-12-26)."""
+    call, sent = _model(_tool("propose", command="Actually make it 2."), _tool("propose", command="book lunch with Ada on Thursday at 2"), {"content": "Offered."})
+    assert _ask(st, db, "Actually make it 2.", call)[1]["proposals"] == ["book lunch with Ada on Thursday at 2"]
+    assert "whole command" in sent[1]["messages"][-1]["content"]
+    for q in ("Remind me what I have at 3 on Monday.", "Can you move something from that day?", "Move it to Friday"):
+        assert question.change_asked(q, TODAY) == ""
+
+
+def test_what_it_says_it_offered_is_offered(st, db):
+    say = {"content": "I have offered to book lunch with Ada on Thursday at 2."}
+    call, _ = _model(_tool("propose", command="make it 2"), say, say)
+    a = _ask(st, db, "Actually make it 2.", call)[1]
+    assert a["proposals"] == ["book lunch with Ada on Thursday at 2"] and checks.NOT_OFFERED not in a["text"]
+
+
+@pytest.mark.parametrize("command, asked, want", [
+    ("move Kickoff to Monday at 16:30", "Move the kickoff to 5 on Monday", "16:30"), ("move Kickoff to Monday at 17:00", "Move the kickoff to 5 on Monday", ""),
+    ("book lunch 13:00-15:00", "book lunch at 1 for 2 hours", ""), ("move Physio to 16:00", "move physio an hour later", ""),
+    ("move Physio to the 5th at 10:00", "move physio to the 5th", ""), ("book gym at 7 pm", "gym from 7 to 8", "")])
+def test_an_offer_keeps_the_hour_they_said(command, asked, want):
+    assert checks.other_hour(command, asked) == want
+
+
+def test_what_was_done_on_a_weekday_is_behind():
+    sat = dt.date(2033, 5, 7)
+    assert question.days_in("What did I do on Tuesday?", sat) == (dt.date(2033, 5, 3),) * 2
+    assert question.days_in("Was I busy on Wednesday?", sat) == (dt.date(2033, 5, 4),) * 2
+    assert question.days_in("What do I have on Tuesday?", sat) == (dt.date(2033, 5, 10),) * 2
+
+
+def test_an_hour_said_bare_is_looked_at(db, booked):
+    booked(("Kendo", "2033-05-03", "15:00", "15:40"))
+    assert "you are in Kendo" in tools.at_the_time(db, "what do I have at 3 on Tuesday", dt.date(2033, 5, 2))[0]
 
 
 def test_two_weeks_named_are_read_apart(db):
@@ -1921,3 +1961,10 @@ def test_an_event_is_found_by_who_is_coming(db):
         assert [r["title"] for r in tools.about([*rows, {"title": "Lunch"}], "which meetings with Quill?")] == ["Zorb kickoff"]
     finally:
         db.delete_event(made)
+
+
+def test_the_apps_short_sentence_is_spelt_out_before_it_is_translated():
+    from assistant.features.ask import tongue
+    assert tongue._in_full("9 events, 27 Dec to 2 Jan. The fullest day is Mon 28 Dec, with 3.") == \
+        "There are 9 events, 27 December to 2 January. The fullest day is Monday 28 December, with 3."
+    assert tongue.names_in([], {"kind": "free", "groups": [{"rows": [{"title": "Free"}]}]}) == []

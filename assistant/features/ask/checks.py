@@ -40,6 +40,9 @@ FIELDS = re.compile(r"\s*\((?:at|with|category|reminder|to-do|notes:) [^()]*\)$"
 ASKED_TOO = re.compile(r"\s*,?\s+(?:and|then|and then|also)\s+(?:also\s+)?(?:(?:tell|show|let) (?:me|us)|what|when|where|who|how|is|are|do|does)\b.*$"
                        r"|\s*,\s*(?:does|do|is|will|would|did) (?:that|it|this|anything|i|we)\b.*$", re.I | re.S)
 PLACE = re.compile(r"\b(?:place|location|venue|address)\b", re.I)
+UNNAMED = ("Not offered: the command says \"it\". Call propose again with the whole command: the name of the thing, and its day and "
+           "time as they are after the change. If it was only offered so far, write that same offer with the change in it.")
+HOUR = "Not offered: they said another hour than {}. Call propose again with the hour they said, even if it clashes, and say so if it does."
 SWAP = ("Not offered: a swap is not one command. Call propose twice, a move each: its name and the hour the other one has now.")
 _OFFERS = {"moved": "move", "added": "add", "booked": "book", "scheduled": "schedule", "rescheduled": "reschedule", "created": "create",
            "deleted": "delete", "cancelled": "cancel", "canceled": "cancel", "removed": "remove", "changed": "change", "updated": "update"}
@@ -55,7 +58,23 @@ def command(said, asked: str = "") -> str:
     text = ASKED_TOO.sub("", FIELDS.sub("", " ".join(str(said or "").split())))[:200]
     if PLACE.search(asked) and not PLACE.search(text) and (m := re.match(r"(?:change|move|update|set) (?:the )?(.+?) to ([^\d]+)$", text, re.I)):
         return f"change the location of {m[1]} to {m[2]}"      # "change Dinner to Cafe Birch" renamed the dinner (2026-12-26)
+    for h in re.findall(r"\b(?:at|to) (\d{1,2})\b(?! ?(?:[:.]\d|[ap]\.?m|o'clock))", asked):      # "dinner to 8" as 8:00 is the morning's
+        text = re.sub(rf"\b0?{h}:00\b(?!\s*[ap]\.?m)", h, text, count=1)
     return text
+
+
+def other_hour(said: str, asked: str) -> str:
+    """The hour of an offered command when they said another: "move the kickoff to 5" was
+    offered as 16:30, the end of what it clashed with (2026-12-26)."""
+    hours = {int(n) % 12 for n in re.findall(r"\b(?:at|to|from|by|make it) (\d{1,2})\b(?!(?:st|nd|rd|th)\b| (?:min|day|week|hour|people))", asked, re.I)}
+    got = next(iter(times(said).items()), None)
+    return got[1] if hours and got and int(got[0][:2]) % 12 not in hours else ""
+
+
+def offered_in(text: str) -> str:
+    """The command an answer says it has offered, when it never called for it."""
+    m = re.search(r"\bI(?:'ve|\u2019ve| have) offered to ((?:book|add|schedule|move|cancel|delete|rename|change|set|make|reschedule|remove) [^.\n]{3,150})", text)
+    return m[1].strip() if m and not re.match(r"\w+ (?:it|that|this|them)\b", m[1]) else ""
 
 
 def only_offered(text: str) -> str:
