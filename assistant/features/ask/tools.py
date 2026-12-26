@@ -25,7 +25,7 @@ from typing import NamedTuple
 
 from assistant.db.timers import local_day
 from assistant.features.ask.checks import times
-from assistant.features.ask.question import _PLAIN, PARTS, days_in, part_of_day
+from assistant.features.ask.question import _PLAIN, PARTS, days_in, part_of_day, spans_in
 
 #: the most rows one tool call returns: enough to answer, never a dump
 MAX_ROWS = 60
@@ -856,7 +856,13 @@ def asked_days(db, tabs: dict, question: str, today, seen: list) -> str:
     """The days a question names, said again right beside it. A small model
     given eight days and asked about one answered from another, or looked up
     something else and missed what was there (2026-12-21)."""
-    span = days_in(question, today)
+    if several := spans_in(question, today):
+        parts = [((w, a, b), _those_days(db, tabs, question, (a, b), today, seen)) for w, a, b in several]
+        return "\n\n".join(f"{w.upper()}, {len(_event_rows(db, a, b, ''))} events in all. {x}" for (w, a, b), x in parts if x)
+    return _those_days(db, tabs, question, days_in(question, today), today, seen)
+
+
+def _those_days(db, tabs: dict, question: str, span, today, seen: list) -> str:
     if not span or (span[1] - span[0]).days > 62 or not tabs.get("calendar", True):
         return ""
     n = (span[1] - span[0]).days + 1

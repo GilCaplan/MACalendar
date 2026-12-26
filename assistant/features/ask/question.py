@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
+from assistant.common import naming
 from assistant.common.wordlists import MONTHS as _MONTHS
 from assistant.common.wordlists import WEEKDAYS as _WEEKDAYS
 from assistant.intent import day_range
@@ -100,6 +101,17 @@ _DAY_BESIDE = re.compile(r"\b(day|week) (before|after)(?: that)?\W*$", re.I)
 _WEEK_OF = re.compile(r"\bweek (of|starting|beginning)(?: on)? (?!that\b|this\b)(.+)")
 
 
+def spans_in(question: str, today: _dt.date) -> list[tuple[str, _dt.date, _dt.date]]:
+    """Each week, weekend or month of a question that names two or more ("this week, and
+    last week?"), whole: (its words, first day, last day). Read as one of them, the
+    answer gave next week as this one and this one as the last (2026-12-26)."""
+    names = list(dict.fromkeys(re.findall(r"\b(?:this|next|last) (?:week|weekend|month)\b", question.lower())))
+    if len(names) < 2:
+        return []
+    first = today - _dt.timedelta(days=(today.weekday() + 1) % 7)      # alone, "this week" said on a Saturday is the days ahead
+    return [(w, first, first + _dt.timedelta(days=6)) if w == "this week" else (w, *days_in(w, today)) for w in names]
+
+
 def going_on(question: str, before: list[str], today: _dt.date) -> str:
     """A follow-up with the days it leaves out written after it: "and before
     9:30?" is about the day just asked about, "the day after?" about the one
@@ -127,6 +139,8 @@ def days_in(question: str, today: _dt.date) -> tuple[_dt.date, _dt.date] | None:
     at = lambda n, m=0: (today + n * one, today + (n + m) * one)                      # noqa: E731
     if (later := _ahead(q, today)) is not None:            # first: "a week from today" is no "from today" and no "today"
         return later, later
+    if several := spans_in(q, today):                      # "this week and last week": from the first to the last of them
+        return min(a for _w, a, _b in several), max(b for _w, _a, b in several)
     if (m := _WEEK_OF.search(q)) and (day := days_in(m[2], today)) and day[0] == day[1]:    # "the week of January 10" was that one day
         first = day[0] - one * ((day[0].weekday() + 1) % 7 if m[1] == "of" else 0)
         return first, first + 6 * one
@@ -274,6 +288,47 @@ def change_asked(question: str, today: _dt.date) -> str:
                 said += f" on {day}"
         return said[:200]
     return ""
+
+
+#: asks for something of theirs to go, or to be moved: the rest is its name, and when it is
+_GONE = re.compile(r"^\W*(?:(?:please|pls|can you|could you|would you|will you|hey)[\s,]+)*(?:delete|cancel|remove|move|reschedule|postpone|"
+                   r"get rid of|call off|take off|"
+                   r"(?:(?:we're|i'm|we are|i am) not (?:doing|having|going to)|i (?:don't|do not) need|forget(?: about)?)(?= (?:the|my|our)\b))\s+"
+                   r"(.+?)(?:\s+(?:to|until|till|by|from|off|because|since|anymore|any more|and|so)\b.*|[,;.!?].*)?$", re.I | re.S)
+_CALLED_OFF = re.compile(r"^\W*(?:we're|i'm|we are|i am|i don't|i do not|forget)\b", re.I)
+_NO_NAME = {"it", "that", "this", "them", "those", "these", "one", "ones", "first", "second", "third", "both", "all", "please", "meeting", "meetings", "done", "finished"}
+
+
+def named_to_go(question: str) -> set[str]:
+    """The words that say WHICH thing is to be deleted or moved; empty when it asks for
+    neither, or says only "it" or "the one on Friday"."""
+    m = _GONE.match(question.replace("\u2019", "'").strip())
+    return set(re.findall(r"\b[^\W\d]\w+", _WHEN.sub(" ", m[1].lower().replace("'s", "")))) - _NO_NAME if m else set()
+
+
+def called_off(question: str) -> bool:
+    """"We're not doing the planning": a change asked for with no word of command in it."""
+    q = question.replace("\u2019", "'")
+    return bool(_CALLED_OFF.match(q) and named_to_go(q))
+
+
+def another(command: str, question: str, read: list[str]) -> str:
+    """Does an offer to delete or move take something other than what was named? "wrong" when it
+    shares a word with the name and lacks the rest, or lacks who it is with: "delete my call with
+    Maya" offered "delete Call the landlord" (2026-12-26). "other" when it shares none ("cancel my
+    workout", Gym): it may be meant, so long as its own name is said. Who it is with may stand
+    beside its title in what was `read`."""
+    words, its = named_to_go(question), _GONE.match(command)
+    if not words or not its:
+        return ""
+    title = its[1].lower().strip()
+    if set(re.findall(r"\w{3,}", title)) & set(re.findall(r"\w{3,}", question.lower())) - words:
+        return ""                                          # "cancel yoga and move piano to 5": the other thing asked for
+    beside = [x for text in read for x in re.split(r"[\n{};]", text.lower()) if title in x]
+    if any(naming.mostly_named(words, x) for x in (title, *beside)):
+        return ""
+    some = any(naming.says(w, title) for w in words - {"with", "for"})
+    return "wrong" if some or {"with", "for"} & words else "other"
 
 
 #: "what do I have on Monday", in either language, with no word of a to-do in it

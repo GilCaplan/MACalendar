@@ -789,6 +789,54 @@ def test_a_change_asked_for_is_offered_when_the_model_only_says_so(st, db):
     assert plain["proposals"] == []
 
 
+@pytest.mark.parametrize("q, command, want", [
+    ("Delete my call with Maya.", "delete Call the landlord about the heater", "wrong"),
+    ("Cancel lunch with Dana", "cancel Lunch with Priya", "wrong"),
+    ("Delete my call with Maya.", "delete Call with Maya Lindqvist", ""),
+    ("cancel my meeting with Tomas", "cancel Project kickoff", ""),           # who it is with is beside its title
+    ("cancel my workout tomorrow", "cancel Gym", "other"),
+    ("cancel yoga and move piano to 5", "move Piano lesson to 17:00", ""),
+    ("cancel my 3pm", "cancel Physio", ""), ("delete it", "delete Physio", ""), ("move the one on Friday to 5", "move Physio to 5", ""),
+    ("We're not doing the planning", "cancel Quarterly planning", ""), ("is the dentist on Friday?", "cancel Physio", "")])
+def test_an_offer_is_for_the_thing_they_named(q, command, want):
+    assert question.another(command, q, ["- Monday: 15:20-16:30 Project kickoff (with Tomas Berg); 15:00-15:40 Physio"]) == want
+
+
+def test_another_thing_is_not_offered_for_the_one_named(st, db):
+    call, sent = _model(_tool("propose", command="delete Call the landlord"), {"content": "I find no call with Maya."})
+    _, a = _ask(st, db, "Delete my call with Maya.", call)
+    assert a["proposals"] == [] and "not the thing they named" in sent[1]["messages"][-1]["content"]
+
+
+def test_calling_something_off_is_offered_and_not_only_noted(st, db):
+    call, sent = _model({"content": "I've noted that."}, _tool("propose", command="cancel Pottery"), {"content": "It waits for you."})
+    _, a = _ask(st, db, "We're not doing the pottery.", call)
+    assert a["proposals"] == ["cancel Pottery"] and "calling something off" in sent[0]["messages"][-1]["content"]
+    call, _ = _model(_tool("propose", command="cancel Pottery (at Room 4; category Fun)"), {"content": "It waits for you."})
+    assert _ask(st, db, "cancel pottery", call)[1]["proposals"] == ["cancel Pottery"]
+    call, _ = _model({"content": "I've noted that."})          # told a fact, noting it is no claim
+    _, a = _ask(st, db, "I'm allergic to nuts.", call)
+    assert a["text"] == "I've noted that."
+
+
+def test_no_button_to_move_what_it_could_not_find(st, db):
+    call, _ = _model({"content": "I don't see an event with Dana."})
+    assert _ask(st, db, "Move my lunch with Dana to Tuesday.", call)[1]["proposals"] == []
+    call, _ = _model({"content": "There is no event then, I've noted it."})
+    assert _ask(st, db, "add lunch with Dana on Tuesday", call)[1]["proposals"] == ["add lunch with Dana on Tuesday"]
+
+
+def test_two_weeks_named_are_read_apart(db):
+    sat = dt.date(2026, 12, 26)
+    d = lambda n: dt.date(2026, 12, 20) + dt.timedelta(days=n)                 # noqa: E731
+    q = "What do I have this week, and what did I have last week?"
+    assert question.spans_in(q, sat) == [("this week", d(0), d(6)), ("last week", d(-7), d(-1))]
+    assert question.days_in(q, sat) == (d(-7), d(6))
+    said = tools.asked_days(db, ALL, "is next week busier than this week?", sat, [])
+    assert "NEXT WEEK, 0 events in all. The question is about Sunday 2026-12-27" in said and "THIS WEEK, 0 events in all. The question is about Sunday 2026-12-20" in said
+    assert question.spans_in("what about this week?", sat) == []
+
+
 # ---------------------------------------------------------------- going back in a conversation
 def test_a_question_asked_in_other_words_keeps_the_old_conversation(st, db):
     call, _ = _model({"content": "one"}, {"content": "two"}, {"content": "three"}, {"content": "four"}, {"content": "five"})
