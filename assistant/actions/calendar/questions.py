@@ -35,6 +35,27 @@ def _until(ev: dict) -> str:
     return ev["end_time"] if ev["end_time"] > ev["start_time"] else "24:00"        # past midnight
 
 
+def clock_and_feasts(about: str, day: dt.date) -> str:
+    """What time it is, the next holiday, and when Shabbat starts and ends."""
+    from assistant import hebrew_calendar, observance
+    from assistant.actions.calendar.action import _fmt_time
+    if about == "time":
+        return f"It's {_fmt_time(_clock.now().strftime('%H:%M'))}."
+    if about in ("holiday", "fast"):
+        ahead = [h for h in hebrew_calendar.enumerate_holidays(day, day + dt.timedelta(days=240))
+                 if h.gregorian_erev_start >= day and (h.category == "fast") == (about == "fast")]
+        one = min(ahead, key=lambda h: h.gregorian_erev_start, default=None)
+        if one and about == "fast":
+            return f"{one.name_en} is {_day(one.gregorian_end.isoformat())}."
+        return f"{one.name_en}, from the evening of {_day(one.gregorian_erev_start.isoformat()).removeprefix('on ')}." if one else "None in the next eight months."
+    friday = day + dt.timedelta(days=(4 - day.weekday()) % 7 if day.weekday() != 5 else -1)
+    s = observance.current_settings()
+    lit, out = observance.candle_lighting(friday, s), observance.tzeit(friday + dt.timedelta(days=1), s)
+    if not lit or not out:
+        return "I can't work out Shabbat times here. Set your place in Settings."
+    return f"Shabbat starts at {_fmt_time(f'{lit:%H:%M}')} {_day(friday.isoformat())} and ends at {_fmt_time(f'{out:%H:%M}')} on Saturday."
+
+
 def _a_to_do(db, name: str) -> str:
     """"When is the report due": a to-do's day, when no event has the name."""
     name = name.lower().removesuffix(" due").strip()
@@ -54,6 +75,10 @@ def about_one(db, intent, first: dt.date, last: dt.date, label: str) -> str:
     one = _find_event(db, name, intent.date if not intent.last else None)
     if one is None and said_days:
         one = _find_event(db, name, None)
+    if one is None and about == "when":                 # "when is purim"
+        from assistant import named_days
+        if feast := named_days.find(f"on {name}", _clock.today()):
+            return f"{feast.name} is {_day(feast.date.isoformat())}."
     if one is None and about in ("when", "any") and (told := _a_to_do(db, name)):
         return told
     if one is None:

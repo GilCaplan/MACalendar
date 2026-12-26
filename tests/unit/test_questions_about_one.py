@@ -57,6 +57,10 @@ def ask(fresh_calendar, registry_with_real_actions, monkeypatch):
     ("how long until piano", "Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
     ("when am I seeing piano", "Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
     ("do I have anything with priya", "No, there's no priya on your calendar or your lists."),
+    ("what time is it", "It's 7 PM."),
+    ("when is purim", "Purim is on Tuesday, Mar 23, 2027."),
+    ("what's the next fast", "Taanis Esther is on Monday, Mar 22, 2027."),
+    ("what do I have around 4 on sunday", "You have Piano lesson, 4 PM to 4:45 PM, Sunday, 27 December."),
     ("what's my first thing on sunday", "Your first event Sunday, 27 December is Piano lesson at 4 PM."),
     ("what's the last thing i have tomorrow", "Your last event tomorrow is Packing, until 9:30 PM."),
     ("when does my day start on sunday", "Your first event Sunday, 27 December is Piano lesson at 4 PM."),
@@ -92,3 +96,28 @@ def test_a_week_or_a_month_by_its_name(words, first, last):
 def test_a_day_in_a_month_is_not_the_month():
     from assistant.intent.day_range import asked
     assert "last" not in asked("what do i have on january 10", NOW.date())
+
+
+def test_urgent_and_finished_are_read_off_the_to_dos(ask, fresh_calendar):
+    assert ask("do I have anything urgent") == "No to-do is marked high priority."
+    fresh_calendar.create_todo("Renew passport", priority="high")
+    fresh_calendar.update_todo(fresh_calendar.create_todo("Pay the rent"), completed=True, completed_at=NOW.isoformat())
+    assert ask("what tasks are urgent") == "Urgent: Renew passport."
+    assert ask("what did I finish today") == "Finished today: Pay the rent."
+    assert ask("what did I finish last week").startswith("No to-do was finished from Sunday")
+
+
+@pytest.mark.parametrize("words, told", [
+    ("clear my calendar on sunday", "I delete one event at a time"), ("add a link to the haircut", "can't add that by voice")])
+def test_what_cannot_be_done_changes_nothing(ask, words, told):
+    assert told in ask(words)
+    assert ask("where is piano").startswith("Piano lesson is at Room 4")
+
+
+@pytest.mark.parametrize("said, read", [
+    ("bump groceries to tomorrow", "move groceries to tomorrow"), ("put the dentist at 10 on monday not 9", "move the dentist on monday to 10"),
+    ("extend the kickoff until 5", "make the kickoff end at 5"), ("remind me on my way home to buy milk", "remind me to buy milk on my way home"),
+    ("delete physio and delete yoga", "delete physio and yoga"), ("delete gym on monday and delete yoga on tuesday", "delete gym on monday and delete yoga on tuesday")])
+def test_a_change_in_other_words(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read

@@ -47,6 +47,10 @@ _TIME_FOR = re.compile(
 #: "what can you do?" read today out, and "what is the weather tomorrow" tomorrow's events
 OUT_OF_REACH = re.compile(r"^\s*(?:(?:so|hey|ok|okay)[,\s]+)*(?:(?P<help>(?:what\s+(?:can|could|do)\s+you\s+do|what\s+can\s+i\s+(?:say|ask)(?:\s+(?:to\s+)?you)?|help(?:\s+me)?|how\s+do\s+you\s+work)\s*[?.!]*$)"
                           r"|(?:what(?:'s|\s+is|\s+will)|how(?:'s|\s+is)|will|is|do\s+i\s+need)\s+(?:it\s+(?:going\s+to\s+(?:be\s+)?)?|the\s+|an?\s+)?(?:weather|temperature|forecast|rain(?:ing)?|snow(?:ing)?|umbrella)\b)", re.I)
+#: answered by the clock and the Hebrew calendar, not by the events
+CLOCK_AND_FEASTS = re.compile(r"^\s*(?:(?:so|hey|ok|okay)[,\s]+)*(?:(?P<time>what(?:'s|\s+is)?\s+(?:the\s+)?time(?:\s+is\s+it)?(?:\s+(?:now|right\s+now))?\s*[?.!]*$)"
+                              r"|(?P<holiday>(?:what|when)(?:'s|\s+is)\s+the\s+next\s+(?:jewish\s+)?(?:(?P<fast>fast)|holiday|chag|yom\s+tov)\b)"
+                              r"|(?P<shabbat>(?:when|what\s+time)(?:'s|\s+is|\s+does|\s+do)?\s+(?:candle[\s-]lighting|havdalah?|shabb(?:at|os|es)\s+(?:start|begin|come|end|finish|go|out|in|over|this)\w*)\b))", re.I)
 _DATE_OF = re.compile(r"^what(?:'s|\s+is)?\s+(?:the\s+)?(?:date|day(?:\s+of\s+the\s+week)?)\s+(?:is\s+|will\s+it\s+be\s+|is\s+it\s+)?(?:on\s+)?(?:(?:this|next|the)\s+)?(?:today|tomorrow|\w+day|\d{1,2}(?:st|nd|rd|th)?(?:\s+(?:of\s+)?\w+)?|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?)\s*[?.!]*$", re.I)
 _ON_DAY = r"(?=\s+(?:on|today|tomorrow|this|next)\b|[\s?.!]*$)"
 _DAY_EDGE = re.compile(rf"^(?:when|what\s+time)\s+(?:(?:do|will|does)\s+(?:i|we|(?:my|the)\s+day)|am\s+i|are\s+we)\s+(start|begin|finish|end|done|finished|starting|finishing){_ON_DAY}", re.I)
@@ -77,6 +81,8 @@ def asked(text: str, generic: frozenset | set = frozenset()) -> dict:
     low = re.sub(r"^\s*(?:hey|ok|okay|so|please|can\s+you\s+tell\s+me|tell\s+me)[\s,]+", "", (text or "").lower()).strip()
     if m := OUT_OF_REACH.search(low):
         return {"about": "help" if m["help"] else "weather"}
+    if m := CLOCK_AND_FEASTS.search(low):
+        return {"about": "fast" if m["fast"] else m.lastgroup}
     if m := _FREE.search(low):
         return {"about": "busy" if m[1] in ("busy", "booked") else "free"}
     if _GAPS.search(low) or _TIME_FOR.search(low):

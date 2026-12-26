@@ -1701,6 +1701,10 @@ def test_before_and_after_an_hour_are_worked_out_here(db):
         db.delete_event(made)
 
 
+def test_the_tracked_total_is_told_in_hours():
+    assert (tools._tracked(420), tools._tracked(90), tools._tracked(1)) == ("7 hours", "1 hour and 30 minutes", "1 minute")
+
+
 def test_moved_to_the_day_before_it_is_checked_against_that_day(db):
     """"Would it clash" read only the event named, and said no with an exam at that hour."""
     made = [db.create_event_from_dict({"title": t, "date": d, "start_time": a, "end_time": b}) for t, d, a, b in (
@@ -1767,4 +1771,6 @@ def test_a_list_taken_out_leaves_no_line_that_points_at_it():
     card = {"kind": "events", "count": "2 events", "span": "Mon 28 Dec", "left": 0, "groups": [{"title": "Mon 28 Dec", "tags": [], "rows": [
         {"title": "Yoga", "at": "09:00", "to": "10:00"}, {"title": "Lunch", "at": "13:00", "to": "14:00"}]}]}
     text = "On Monday you have the following events:\n- Yoga 9\n- Lunch 13\n\nYou are free after 14:00."
+    promised = "On Monday you have the following events:\n\nYou are free after 14:00."
+    assert in_a_sentence(promised, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."
     assert in_a_sentence(text, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."

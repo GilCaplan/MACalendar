@@ -654,6 +654,16 @@ class QueryTodoAction(BaseAction):
                 return f"You have no list or tag called '{intent.tag}'."
             pending = [t for t in pending if tags[0] in (t.get("tags") or [])]
             return f"{tags[0]}: {', '.join(t['title'] for t in pending)}." if pending else f"Nothing is on your {tags[0]} list."
+        if intent.finished:
+            from assistant.actions.calendar.questions import _day as _named
+            from assistant.db.timers import local_day
+            first, last = intent.finished
+            done = [t for t in db.get_todos(include_completed=True) if t.get("completed") and first <= local_day(t.get("completed_at") or "")[:10] <= last]
+            days = _named(first) if first == last else f"from {_named(first)} to {_named(last)}".replace(" on ", " ")
+            return f"Finished {days}: {', '.join(t['title'] for t in done)}." if done else f"No to-do was finished {days}."
+        if intent.urgent:
+            urgent = [t for t in pending if t.get("priority") == "high"]
+            return f"Urgent: {', '.join(t['title'] for t in urgent)}." if urgent else "No to-do is marked high priority."
         if intent.due:
             from assistant.actions.calendar.action import _fmt_date as _day
             first, last = intent.due

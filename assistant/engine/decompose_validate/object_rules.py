@@ -664,6 +664,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
+    (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
     # what `ingest/follow_up` could not turn into a change: each was a to-do or an
     # event called "it blue", "make it 5", "invite noa to it" (2026-12-26)
     (r"(?:make|set|have)\s+(?:it|that)\s+(?:to\s+)?(?:repeat|recur|daily|weekly|monthly|yearly|every|each)\b", "I can't make it repeat by voice. Open it and set Repeat"),

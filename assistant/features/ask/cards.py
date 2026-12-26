@@ -237,6 +237,8 @@ def said(asked: dict | None, card: dict | None) -> str:
         return "; ".join(words) + "."
     out = card["count"] + (f", {card['span']}" if card["span"] else "") + "."
     most = max(card["groups"], key=lambda g: len(g["rows"]))
+    if card["kind"] == "todos":
+        out += f" The first: {', '.join(r['title'] for _, r in rows[:3])}."
     if card["kind"] == "events" and len(card["groups"]) > 1 and len(most["rows"]) > 1:
         out += f" The fullest day is {most['title']}, with {len(most['rows'])}."
     return out
@@ -248,6 +250,8 @@ def in_a_sentence(text: str, card: dict | None) -> str:
     to is said here."""
     lines = text.split("\n")
     kept = [x for x in lines if not re.match(r"\s*(?:[*+\-\u2022]|\d+[.)])\s", x)]
+    if card and kept == lines:                          # the list promised and never written (Hebrew, 2026-12-26)
+        return re.sub(r"(?mi)^[^\n]*\b(?:following|these)\b[^\n]*:[ \t]*(?=\n[ \t]*\n|\s*\Z)", lambda m: said(None, card), text, count=1)
     if not card or len(lines) - len(kept) < 2:
         return text
     left = "\n".join(kept).strip()
