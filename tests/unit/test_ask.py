@@ -1707,3 +1707,34 @@ def test_what_a_question_is_about_is_said_beside_it_or_said_to_be_off(db, q, tab
     off = tools.asked_also(db, {**ALL, tab: False}, q, TODAY, [])
     assert len(off) == 1 and "switched off in MAChatbot's settings" in off[0]
     assert tools.asked_also(db, ALL, "what's on tomorrow?", TODAY, []) == []
+
+
+def test_the_week_of_a_day_is_the_whole_week():
+    import datetime as dt
+
+    from assistant.features.ask.question import days_in, going_on
+    today = dt.date(2026, 12, 26)
+    week = (dt.date(2027, 1, 10), dt.date(2027, 1, 16))
+    asked = "what is happening in the week of January 10?"           # was that one day
+    assert days_in(asked, today) == week == days_in("the week of january 13th", today)
+    assert days_in("anything in the week starting monday?", today) == (dt.date(2026, 12, 28), dt.date(2027, 1, 3))
+    assert "(2027-01-17 to 2027-01-23)" in going_on("and the week after that?", [asked], today)
+    assert "(2027-01-09)" in going_on("and the day before?", ["what's on january 10?"], today)
+    assert days_in("the week of the 13th", today) != days_in("on the 13th", today)
+
+
+def test_a_shabbat_is_told_with_both_its_ends():
+    import datetime as dt
+
+    from assistant.features.ask.tools import day_info
+    rows = [r for r in day_info(None, {"from": "2026-12-26", "to": "2027-01-01"}, dt.date(2026, 12, 26))["rows"] if "Shabbat" in r["what"]]
+    assert [(r["date"], r["what"].split()[1]) for r in rows] == [
+        ("2026-12-25", "starts"), ("2026-12-26", "ends"), ("2027-01-01", "starts"), ("2027-01-02", "ends")]
+
+
+def test_a_list_taken_out_leaves_no_line_that_points_at_it():
+    from assistant.features.ask.cards import in_a_sentence
+    card = {"kind": "events", "count": "2 events", "span": "Mon 28 Dec", "left": 0, "groups": [{"title": "Mon 28 Dec", "tags": [], "rows": [
+        {"title": "Yoga", "at": "09:00", "to": "10:00"}, {"title": "Lunch", "at": "13:00", "to": "14:00"}]}]}
+    text = "On Monday you have the following events:\n- Yoga 9\n- Lunch 13\n\nYou are free after 14:00."
+    assert in_a_sentence(text, card) == "Yoga, Mon 28 Dec 09:00 to 10:00; Lunch, Mon 28 Dec 13:00 to 14:00.\n\nYou are free after 14:00."

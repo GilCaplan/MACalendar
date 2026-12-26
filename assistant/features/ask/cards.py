@@ -247,7 +247,10 @@ def in_a_sentence(text: str, card: dict | None) -> str:
     if not card or len(lines) - len(kept) < 2:
         return text
     left = "\n".join(kept).strip()
-    return left if left and not left.endswith(":") else said(None, card)
+    if not left or left.endswith(":"):
+        return said(None, card)
+    # "you have the following events:" with more after it: what followed is said in its place
+    return re.sub(r"(?m)^[^\n]*\b(?:following|these)\b[^\n]*:$", lambda m: said(None, card), left, count=1)
 
 
 #: "Monday, 2031-03-03" and its like, brackets and all

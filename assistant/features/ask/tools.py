@@ -632,8 +632,10 @@ def day_info(db, args: dict, today) -> dict:
     rows = [{"date": h.gregorian_end.isoformat(), "day": _weekday(h.gregorian_end.isoformat()),
              "what": h.name_en, "from_the_evening_of": h.gregorian_erev_start.isoformat()}
             for h in hebrew_calendar.enumerate_holidays(start, end)]
-    day = start
-    while day <= end and (end - start).days <= 62:
+    # both ends of a Shabbat, or the start of one was told with the end of another:
+    # "starts Friday 1 January and ends Saturday 26 December" (2026-12-26)
+    day, last = start - _dt.timedelta(days=start.weekday() == 5), end + _dt.timedelta(days=end.weekday() == 4)
+    while day <= last and (end - start).days <= 62:
         for wd, at, words in ((4, observance.candle_lighting, "Shabbat starts"), (5, observance.tzeit, "Shabbat ends")):
             t = at(day, s) if day.weekday() == wd else None
             if t:
