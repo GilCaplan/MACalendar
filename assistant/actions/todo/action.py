@@ -19,7 +19,7 @@ from assistant.actions.todo.intent import (
     UpdateTodoIntent,
 )
 from assistant.actions.todo.tagging import auto_tags, resolve_tags
-from assistant.common.naming import mostly_named
+from assistant.common.naming import mostly_named, says
 from assistant.exceptions import TargetNotFound
 from assistant.intent.context import context_memory
 from assistant.intent.list_split import split_items
@@ -34,7 +34,7 @@ _ANAPHORS = {"it", "that", "this", "the task", "that task", "the last one", "the
 # ever registering as a match.
 _STOP_WORDS = {
     "a", "an", "the", "my", "i", "of", "to", "in", "on", "at", "for",
-    "it", "is", "be", "was", "and", "or", "that", "this",
+    "it", "is", "be", "was", "and", "or", "that", "this", "out", "off", "up", "down",
 }
 
 
@@ -96,7 +96,7 @@ def _find_todo(db, match_title: str) -> dict | None:
 
         clean_needle = match_title.lower().replace("-", " ")
         clean_title = todo["title"].lower().replace("-", " ")
-        if clean_title in clean_needle or clean_needle in clean_title:
+        if says(clean_title, clean_needle) or says(clean_needle, clean_title):
             overlap += 10
 
         if overlap > best_score:
@@ -131,7 +131,7 @@ def _find_subtask(db, todo_id: int, subtask_title: str) -> dict | None:
         overlap = len(needle_words & title_words)
         clean_needle = subtask_title.lower().replace("-", " ")
         clean_title = s["title"].lower().replace("-", " ")
-        if clean_title in clean_needle or clean_needle in clean_title:
+        if says(clean_title, clean_needle) or says(clean_needle, clean_title):
             overlap += 10
         if overlap > best_score:
             best_score = overlap

@@ -96,3 +96,11 @@ def test_a_title_that_is_only_stop_words_refuses_rather_than_guesses(db):
     _add_todo(db, "Buy groceries")
     result = _find_todo(db, "the it")
     assert result is None
+
+
+def test_letters_inside_a_word_are_not_the_name(db):
+    """"trash out" deleted this one: "out" is in "about" (2026-12-26)."""
+    db.create_todo("Call the landlord about the heater")
+    for said in ("out", "eat", "lord"):
+        assert _find_todo(db, said) is None
+    assert _find_todo(db, "landlord")["title"] == "Call the landlord about the heater"

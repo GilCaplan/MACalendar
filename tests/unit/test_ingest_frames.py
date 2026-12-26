@@ -141,3 +141,21 @@ def test_what_i_did_on_a_day_is_the_one_behind():
     ("what's on for the next month", "what's on for the next month")])
 def test_how_long_a_series_runs(said, read):
     assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("trash out every sunday and wednesday evening", "remind me to take the trash out every sunday and wednesday evening"),   # deleted another to-do
+    ("trash the draft", "trash the draft"),
+    ("homework for algorithms due next thursday", "add homework for algorithms to my to-do list due next thursday"),          # an event "... due"
+    ("what homework is due thursday", "what homework is due thursday"),
+    ("change the due date of rent to friday", "change the due date of rent to friday"),
+    ("shiur every shabbat at 5", "shiur every saturday at 5"),                                    # once, on a friday
+    ("every shabbat dinner at mum's at 7", "every friday shabbat dinner at mum's at 7"),
+    ("move the eye test to the week after", "move the eye test a week later"),                    # went back a week
+    ("move the eye test to the week after next", "move the eye test to the week after next"),
+    ("renew the car insurance before the end of january", "renew the car insurance before january 31"),      # due on the 16th
+    ("yoga every monday until the end of january", "yoga every monday until the end of january"),
+    ("add a two day conference starting january 30", "add a conference from January 30 to January 31"),      # one hour
+    ("two days a week from monday", "two days a week from monday")])
+def test_the_days_themselves(said, read):
+    assert repair_command_frames(said) == read

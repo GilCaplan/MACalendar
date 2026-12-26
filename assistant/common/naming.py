@@ -19,3 +19,10 @@ def mostly_named(words: set[str], title: str) -> bool:
                    or (min(len(w), len(t)) >= 5 and SequenceMatcher(None, w, t).ratio() >= 0.8) for t in held)
     n = sum(map(there, words))
     return n > len(words) - n
+
+
+def says(part: str, whole: str) -> bool:
+    """`part` stands in `whole` as words, not as letters: "out" is not in "about" (a
+    to-do "about the heater" was deleted by "trash out", 2026-12-26). A plural counts."""
+    part = part.strip()
+    return bool(part) and re.search(rf"(?<!\w){re.escape(part)}(?:e?s|'s|ing)?(?!\w)", whole) is not None
