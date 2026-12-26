@@ -462,3 +462,20 @@ def test_moved_to_friday_on_a_friday_is_the_next_one(say, fresh_calendar):
     assert _at(fresh_calendar, "piano") == [("2027-01-01", "18:00", "19:00")]
     say("move piano to today")
     assert _at(fresh_calendar, "piano")[0][0] == "2026-12-25"
+
+
+@pytest.mark.parametrize("words, title, at", [
+    ("block off sunday afternoon", "blocked time", ("2026-12-27", "12:00", "18:00")),        # "couldn't make out what to create"
+    ("block off monday", "blocked time", ("2026-12-28", "00:00", "23:59")),
+    ("keep tuesday evening free", "blocked time", ("2026-12-29", "18:00", "22:00")),
+    ("block two hours for studying on sunday at 10am", "studying", ("2026-12-27", "10:00", "12:00")),
+    ("yoga on sunday at 6 or 7", "yoga", ("2026-12-27", "18:00", "19:00")),                  # called "yoga or 7"
+    ("coffee with sam sometime on sunday", "coffee with sam", ("2026-12-27", "09:00", "10:00"))])
+def test_a_name_holds_no_hours(say, fresh_calendar, words, title, at):
+    say(words)
+    assert [e["title"] for e in fresh_calendar.search_events(title)] == [title] and _at(fresh_calendar, title) == [at]
+
+
+def test_the_list_is_not_in_the_name_beside_another_ask(tasks, fresh_calendar):
+    tasks("add milk to my shopping list and call the plumber tomorrow")
+    assert {"milk", "call the plumber"} <= {t["title"] for t in fresh_calendar.get_todos()}
