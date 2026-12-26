@@ -161,7 +161,7 @@ def _series_from_the_next_one(state, item, intent, now) -> None:
         while intent.recurrence == "daily" and observance.is_enabled() and observance.kept_off(first):
             first += _dt.timedelta(days=1)                 # begun on a Shabbat it would keep every one of them
         day = first.isoformat()
-        if intent.date < (getattr(intent, "recur_until", None) or "9") < day:
+        if (getattr(intent, "recur_until", None) or "9") < day:
             return                                         # "every day this week", said at its end
         state.add_fix("validate", "series_from_the_next_one", intent.date, day, note=f"{intent.start_time[:5]} had already passed")
         intent.date = day
