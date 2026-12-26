@@ -545,3 +545,31 @@ def test_twice_a_week_on_a_day_is_no_date():
     from assistant.engine.ingest.repair import repair_command_frames
     for words in ("yoga twice a week on friday", "swim every two weeks on monday at 5pm", "add this week on tuesday", "yoga every monday week by week"):
         assert repair_command_frames(words) == words
+
+
+@pytest.mark.parametrize("words, said", [
+    ("set a timer for ten minutes", "I can't start a timer by voice. Use MACTimer"),                                # a to-do called "timer"
+    ("remind me the day before the exam to pack a bag", "I can't count back from an event yet. Say the day to remind you")])
+def test_what_cannot_be_added_says_so(say, fresh_calendar, words, said):
+    assert said in say(words)
+    assert not fresh_calendar.search_events("timer") and not fresh_calendar.search_events("exam")
+
+
+@pytest.mark.parametrize("words, title, priority", [               # each kept the words in its name
+    ("pay the rent, it's urgent", "pay the rent", "high"),
+    ("urgent: pay the rent", "pay the rent", "high"),
+    ("don't let me forget to pay the rent", "pay the rent", "none"),
+    ("i mustn't forget to pay the rent", "pay the rent", "none"),
+    ("make sure i pay the rent", "pay the rent", "none"),
+    ("don't forget the bank letter", "the bank letter", "none"),
+    ("add a to-do to call the plumber, high priority", "call the plumber", "high")])     # an event tomorrow at 9
+def test_how_it_was_asked_is_not_its_name(say, fresh_calendar, words, title, priority):
+    say(words)
+    assert [(t["title"], t["priority"]) for t in fresh_calendar.get_todos()] == [(title, priority)]
+
+
+def test_as_soon_as_possible_is_not_midnight(say, fresh_calendar):
+    say("call mom asap")
+    assert _at(fresh_calendar, "call mom") != [("2026-12-26", "00:00", "01:00")]
+    say("urgent care visit on sunday at 3")
+    assert _at(fresh_calendar, "urgent care visit") == [("2026-12-27", "15:00", "16:00")]

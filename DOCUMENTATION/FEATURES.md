@@ -123,6 +123,7 @@ A range past midnight ("night shift tomorrow 8pm to 6am", "movie 11pm to midnigh
 morning, when both halves of the day are said; the calendar draws it to the end of its day (`resolve.overnight`).
 "From 8 to 4" is 08:00 to 16:00 (20:00 to 04:00 of a night shift), "monday 9-5" is read as "monday from 9 to 5", and
 "move X to 4" is 16:00, like any bare hour. "From 2 to 4" in a move is where it was and where it goes.
+"Drop off the car", "clean out the garage" are to-dos, "call off yoga" cancels it, "I'm seeing Dana on sunday" adds it, "how busy am I on sunday" and "how long until piano" are answered. "Don't let me forget to pay the rent", "make sure I pay the rent" and "urgent: pay the rent" are the to-do "pay the rent", the last at high priority; "add a to-do to call the plumber" is a to-do. A timer, and a reminder counted back from an event, are said to be out of reach.
 A part of the day with no hour is its hours: "call mom tonight" is 19:00 to 22:00, or starts at 19:00 for the length said.
 "Movie night" and "game night" are names. "The first monday of the month" is the next one still to come; a monthly
 repeat keeps its date in the month, not its weekday.

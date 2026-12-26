@@ -15,7 +15,8 @@ CHANGES = (DUE, TO_GENERAL, NOTE)
 #: read once the words are known to be about a to-do: "move piano to friday" is an event's
 TO_A_DAY = re.compile(_PLEASE + rf"(?:move|push|postpone|reschedule|shift|bump)\s+{_X}\s+(?:to|until|till)\s+(?=\S)", re.I)
 #: said about the to-do, not its name: "finish the slides high priority due monday"
-_ON_THE_END = re.compile(r"(?:\s*,)?\s+(?:(?:with\s+|as\s+)?(?:an?\s+)?(?:high|medium|low|top)[\s-]+priority|due(?:\s+(?:on|by))?)\s*$", re.I)
+_ON_THE_END = re.compile(r"(?:\s*,)?\s+(?:(?:with\s+|as\s+)?(?:an?\s+)?(?:high|medium|low|top)[\s-]+priority|(?:it['\u2019]?s\s+)?(?:very\s+|really\s+)?urgent(?:ly)?|due(?:\s+(?:on|by))?)\s*$", re.I)
+_AT_THE_START = re.compile(r"^\s*(?:(?:urgent(?:ly)?|important)\s*[:,]\s*|(?:urgent(?:ly)?|(?:high|medium|low|top)[\s-]+priority)\s*[:,]?\s+(?=(?P<verb>[a-z]+)\s+\S))", re.I)
 
 WHAT_IS_DUE = re.compile(r"^\s*(?:(?:what|which|anything|is\s+anything|do\s+i\s+have\s+anything)\b(?:(?!\bdue\s+date\b).)*\bdue\b(?!\s+date))", re.I)
 TO_BUY = re.compile(r"^\s*what\s+(?:else\s+)?(?:do|should|must)\s+(?:i|we)\s+(?:still\s+)?(?:(?:need|have)\s+to\s+)?(?:buy|get\s+(?:from|at)\s+the\s+(?:shops?|store|supermarket|grocery\s+store))\b[^?]{0,20}[?.!]*$", re.I)
@@ -36,6 +37,10 @@ def change(text: str, day: str | None) -> dict:
 
 
 def bare_title(title: str) -> str:
+    from assistant.intent.list_split import ACTION_VERBS
+    title = re.sub(r"^\s*(?:an?\s+)?(?:new\s+)?to[- ]?do\s+to\s+(?=\S)", "", title, flags=re.I)
+    if (m := _AT_THE_START.match(title)) and title[m.end():].strip() and (not m["verb"] or m["verb"].lower() in ACTION_VERBS):
+        title = title[m.end():]
     while (cut := _ON_THE_END.sub("", title)) != title and cut.strip():
         title = cut
     return title

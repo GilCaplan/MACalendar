@@ -1735,6 +1735,8 @@ def _extract_temporal(span_text: str, today: datetime.date,
             result["start_time"] = _at
             result["_source"] = "time_word"
             result["spans"].append((_tw.start, _tw.end))
+    if result["start_time"] == "00:00" and re.search(r"\basap\b", span_text, re.I) and not re.search(r"\bmidnight\b|\b12\s*am\b", span_text, re.I):
+        result["start_time"] = None         # the recogniser's "asap" is the start of the day: 12 AM, already gone (2026-12-26)
     if not result["start_time"]:
         lower = span_text.lower()
         if re.search(r"\bnoon\b", lower):
