@@ -642,6 +642,11 @@ def build(item: Item, *, today: _dt.date | None = None,
     values, copied = _value_kwargs(action, slots)
     if action == "query_schedule":                       # "from monday to wednesday", "next week"
         values.update(_day_range.asked(item.spoken(), today or _clock.today()))
+        # "... and when is piano": about one event, as it is when asked alone
+        raw = (getattr(rr, "raw_slots", None) or {}).get("query_schedule") or {}
+        values.update({k: raw[k] for k in ("about", "title") if raw.get("about") and raw.get(k)})
+        if raw.get("about") and raw.get("title") and not item.time:
+            values.pop("date", None)
     try:
         intent = _new_intent(action, title, attendees, values, titles)
     except Exception as exc:

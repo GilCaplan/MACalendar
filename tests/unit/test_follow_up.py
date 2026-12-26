@@ -335,3 +335,23 @@ def test_nothing_waits_for_an_if(say, fresh_calendar, said):
 def test_asked_and_invited(said, read):
     from assistant.engine.ingest.repair import repair_command_frames
     assert repair_command_frames(said) == read
+
+
+def test_two_questions_are_two(say):
+    from assistant.engine.fastrule.build import build
+    from assistant.engine.ingest.repair import repair_command_frames
+    from assistant.engine.state import Item
+    assert repair_command_frames("when is physio and when is piano") == '("when is physio")and("when is piano")'
+    assert repair_command_frames("when and where is piano") == "when and where is piano"
+    one = build(Item(id="item_2", kind="review", text="when is piano", source="when is piano")).intent
+    assert (one.about, one.title, one.date) == ("when", "piano", None)          # it was today's events
+
+
+def test_the_clock_is_not_the_last_event(say):
+    say("add piano on sunday at 4")
+    assert "piano" in say("what time does it end") and "piano" not in say("what time is it")
+
+
+def test_what_waits_for_the_model_is_not_dropped_by_a_question(say, fresh_calendar):
+    say("add piano on sunday at 4")
+    assert "Want me to" not in say("delete piano and add gym on monday at 7") and not _at(fresh_calendar, "piano")

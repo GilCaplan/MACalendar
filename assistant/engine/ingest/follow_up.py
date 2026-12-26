@@ -83,7 +83,7 @@ def _read(ctx, text: str) -> tuple[str, tuple] | None:
         return f"add {m['what']}{where[0] if where else ' to my list'}", ()
     if kind == "event" and (m := _DAY_ONE.match(text)):
         return f"{m['verb']} {title} on {m['day']}{m['rest'] or ''}", ()       # another of that name: not the one last touched
-    if kind == "event" and (m := re.match(r"^\s*(?:and\s+)?what\s+time\s+(?P<be>does|is)\s+(?:it|that)(?P<what>\s+(?:start|end|finish|begin|over))?[\s?.!]*$", text, re.I)):
+    if kind == "event" and (m := re.match(r"^\s*(?:and\s+)?what\s+time\s+(?!is\s+it[\s?.!]*$)(?P<be>does|is)\s+(?:it|that)(?P<what>\s+(?:start|end|finish|begin|over))?[\s?.!]*$", text, re.I)):
         return f"what time {m['be']} {title}{m['what'] or ''}", ((kind, row_id),)
     if kind == "event" and (m := _AGAIN.match(text)):
         said = _once_more(row_id, title, m["day"], m["at"])

@@ -128,7 +128,8 @@ def fast_propose(state: EngineState, cfg) -> bool:
             Item(id=f"item_{i + 1}", kind=kind_for(name),
                  text=_fast_item_words(intent, state.text),
                  source=state.text if one else own[i] if name.startswith(("update_", "delete_")) else "",
-                 action=name, intent=intent, slots=dict(base_slots))
+                 action=name, intent=intent,
+                 slots={k: v for k, v in base_slots.items() if k != "assumed_pm" or not name.startswith("delete_")})
             for i, (name, intent) in enumerate(res.intents)
         ]
         state.parse_path = "fast"
