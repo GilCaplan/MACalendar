@@ -377,6 +377,24 @@ def test_a_second_reading_keeps_the_day_said(monkeypatch):
     assert (str(intent.due_date), intent.list_name, "assumed_pm" in item.slots) == (tomorrow, "general", False)
 
 
+def test_a_second_reading_makes_up_no_place_and_no_length(monkeypatch):
+    """"Move the couch on sunday" was booked 9 to 5, at "Home" (2026-12-26)."""
+    import assistant.engine as engine
+    from assistant.actions.calendar.intent import CalendarIntent
+
+    class Parser:
+        last_llm_ms = 0
+
+        def parse(self, _text):
+            return [("create_event", CalendarIntent(title="Move couch", date="2026-12-27", start_time="09:00", end_time="17:00", location="Home"))]
+    monkeypatch.setattr(engine, "_has_candidates", lambda _i: True)
+    monkeypatch.setattr(engine._llm, "get_parser", lambda _c: Parser())
+    for said, place, end in (("move the couch on sunday", None, "10:00"), ("clear out the couch at home on sunday from 9 to 5", "Home", "17:00")):
+        item, st = _mutate(said)
+        _action, intent = engine._recheck_not_found(st, None, item)
+        assert (intent.location, intent.end_time) == (place, end)
+
+
 def test_a_question_word_opener_counts_even_without_the_mark():
     """Speech has no punctuation — Whisper drops the question mark constantly."""
     item, _ = _mutate("is my dentist appointment still on")
