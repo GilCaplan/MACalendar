@@ -139,3 +139,9 @@ def test_only_a_reinstall_clears_the_approvals_on_purpose():
     at = src.index('env["MACALENDAR_RESET_APPROVALS"] = "1"')
     assert 'if self.state == "reinstall":' in src[at - 120:at]
     assert src.count("MACALENDAR_RESET_APPROVALS") == 1
+
+
+def test_a_launcher_lets_go_of_what_it_started():
+    """MACalendar Server's launcher stayed open for as long as the server ran."""
+    line = next(ln for ln in (ROOT / "scripts" / "build_apps.sh").read_text().splitlines() if "do shell script" in ln)
+    assert "; ( $cmd ) >>" in line and "</dev/null &" in line

@@ -65,8 +65,11 @@ build() {
   local before=""
   [[ -d "$out" ]] && before="$(cdhash "$out")"
   rm -rf "$out"
+  # The brackets give the whole background job the log as its output. Without
+  # them the shell waiting on "cd && python" kept the launcher's own pipe open,
+  # so MACalendar Server's launcher never quit and woke 890 times a second.
   osacompile -o "$out" -e \
-    "do shell script \"mkdir -p ~/.assistant_tools && $cmd >> ~/.assistant_tools/$(echo "$name" | tr 'A-Z ' 'a-z-')-launch.log 2>&1 &\""
+    "do shell script \"mkdir -p ~/.assistant_tools; ( $cmd ) >> ~/.assistant_tools/$(echo "$name" | tr 'A-Z ' 'a-z-')-launch.log 2>&1 </dev/null &\""
 
   local plist="$out/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleName '$name'" "$plist"
