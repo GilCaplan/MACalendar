@@ -34,6 +34,7 @@ from assistant.intent import amounts as _amounts
 from assistant.intent import day_range as _day_range
 from assistant.intent import one_thing as _one_thing
 from assistant.intent import todo_words as _todo_words
+from assistant.intent.amounts import AT_THE_CLOCK, MINUTES_SAID
 from assistant.intent.list_split import lead_verb, split_items
 
 logger = logging.getLogger(__name__)
@@ -273,25 +274,21 @@ _WORD_HOUR = {"one":1,"two":2,"three":3,"four":4,"five":5,"six":6,"seven":7,
               "1":1,"2":2,"3":3,"4":4,"5":5,"6":6,"7":7,"8":8,"9":9,
               "10":10,"11":11,"12":12}
 _HOUR_RE = "|".join(_WORD_HOUR)
+_MINUTES = {"half": 30, "quarter": 15, "a quarter": 15, "five": 5, "ten": 10, "twenty": 20, "twenty five": 25}
 
 
-def _quarter_to(m) -> str:
-    h = _WORD_HOUR[m.group(1).lower()] - 1
-    return f"{12 if h == 0 else h}:45"
-
-
-def _quarter_past(m) -> str:
-    return f"{_WORD_HOUR[m.group(1).lower()]}:15"
-
-
-def _half_past(m) -> str:
-    return f"{_WORD_HOUR[m.group(1).lower()]}:30"
+def _minutes_past(m) -> str:
+    """"quarter to nine", "ten past six", "half nine": the clock in figures."""
+    h, minutes = _WORD_HOUR[m[3].lower()], _MINUTES[re.sub(r"\W+", " ", m[1].lower())]
+    if (m[2] or "").lower() == "to":
+        h, minutes = (h - 1 or 12), 60 - minutes
+    return f"{h}:{minutes:02d}"
 
 
 _SPOKEN_TIMES = [
-    (rf"\bquarter\s+to\s+({_HOUR_RE})\b", _quarter_to),
-    (rf"\bquarter\s+past\s+({_HOUR_RE})\b", _quarter_past),
-    (rf"\bhalf\s+past\s+({_HOUR_RE})\b", _half_past),
+    (rf"\b(half|(?:a\s+)?quarter|{MINUTES_SAID})(?:\s+minutes)?\s+(past)\s+({_HOUR_RE})\b", _minutes_past),
+    (rf"\b((?:a\s+)?quarter|{AT_THE_CLOCK}(?:{MINUTES_SAID}))(?:\s+minutes)?\s+(to)\s+({_HOUR_RE})\b(?!:)", _minutes_past),
+    (rf"\b(half)()\s+({_HOUR_RE})\b(?!\s*(?:[:-]|of\b|hour|day|minute))", _minutes_past),
     # vague dayparts → one documented default each
     (r"\bfirst thing(?:\s+in the morning)?\b", "at 8am"),
     (r"\b(?:early|first thing in the)\s+morning\b", "at 8am"),

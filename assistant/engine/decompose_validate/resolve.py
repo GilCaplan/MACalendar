@@ -334,7 +334,7 @@ _MINUTE_WORD = {"half past": 30, "quarter past": 15, "quarter to": -15,
                 "five past": 5, "ten past": 10, "twenty past": 20,
                 "twenty five past": 25, "twenty-five past": 25,
                 "five to": -5, "ten to": -10, "twenty to": -20,
-                "twenty five to": -25, "twenty-five to": -25}
+                "twenty five to": -25, "twenty-five to": -25, "half": 30}
 
 #: SPOKEN CLOCK TIMES. Whisper writes what was said, and "ten thirty" is said
 #: far more often than "10:30" — every one of the resolver's 31 missing clock
@@ -526,11 +526,11 @@ def resolve_clock(said: str, context: str = "") -> str | None:
     if m:
         return _bare_hour(_SPOKEN_HOUR[m.group(1)], 0, ctx)
 
-    for phrase, delta in _MINUTE_WORD.items():
-        m = re.search(rf"\b{phrase}\s+(\w+)\b", t)
+    for phrase, delta in sorted(_MINUTE_WORD.items(), key=lambda kv: -len(kv[0])):     # "twenty five past" before "five past"
+        m = re.search(rf"\b{phrase}\s+(\w+)\b(?!\s*(?:[:-]|of\b|hour|day|minute))", t)
         if m:
             word = m.group(1)
-            h = int(word) if word.isdigit() else _NUMBER.get(word)
+            h = int(word) if word.isdigit() else _SPOKEN_HOUR.get(word)          # "half a mile" is no hour
             if h is None:
                 continue
             if delta < 0:

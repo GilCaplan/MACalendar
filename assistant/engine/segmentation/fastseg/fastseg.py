@@ -28,6 +28,7 @@ import os
 import re
 
 from assistant.intent.amounts import AMOUNT as _AMOUNT
+from assistant.intent.amounts import AT_THE_CLOCK, HOUR_SAID, MINUTES_SAID
 from assistant.intent.now_word import NOW_RE as _NOW_WORD_RE
 
 _NOW_PATTERN = _NOW_WORD_RE.pattern
@@ -150,6 +151,9 @@ _TIME_PATTERNS: list[tuple[str, str]] = [
     (r"\b\d{1,2}\.\d{2}\s*(?:am|pm|a\.m\.|p\.m\.)?(?!\w)", "clock"),
     (r"\b\d{1,2}\s*(?:am|pm|a\.m\.|p\.m\.)(?!\w)", "clock"),
     (r"\b(?:half\s+past|quarter\s+past|quarter\s+to)\s+\w+\b", "clock"),
+    (rf"\b(?:{MINUTES_SAID})(?:\s+minutes)?\s+past\s+(?:{HOUR_SAID})\b", "clock"),
+    (rf"{AT_THE_CLOCK}(?:{MINUTES_SAID})(?:\s+minutes)?\s+to\s+(?:{HOUR_SAID})\b(?!:)", "clock"),
+    (rf"\bhalf\s+(?:{HOUR_SAID})\b(?!\s*(?:[:-]|of\b|hour|day|minute))", "clock"),
     (r"\b(?:noon|midday|midnight)\b", "clock"),
     (r"\bat\s+(?:first\s+thing|lunchtime|dinnertime)\b", "clock"),
     # "now" said as a time IS a clock — the present minute (Gil, 2026-09-30),

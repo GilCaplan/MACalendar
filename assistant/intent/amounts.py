@@ -19,6 +19,11 @@ _N = r"(?:\d+(?:\.\d+)?|" + "|".join(w.replace(" ", r"[\s-]") for w in sorted(_W
 _HOUR, _MIN = r"(?:hours?|hrs?|h)", r"(?:minutes?|mins?|min|m)"
 #: how far a change can move something, beside hours and minutes
 _DAYS = rf"{_N}[\s-]?(?:days?|weeks?)(?![\w'\u2019])"
+#: minutes before or after an hour, in words: "ten past six", "at twenty to seven"
+MINUTES_SAID = r"twenty[\s-]+five|twenty|(?<!twenty )(?<!twenty-)five|ten"
+#: "at ten to six" is 5:50; "work ten to six" is the hours between
+AT_THE_CLOCK = r"(?:(?<=\bat )|(?<=\bby )|(?<=around )|(?<=about )|(?<=before )|(?<=until ))"
+HOUR_SAID = r"one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|1[0-2]|[1-9]"
 AMOUNT = (rf"(?:half\s+(?:an?\s+)?hour|(?:an?\s+|three\s+)?quarters?\s+of\s+an\s+hour"
            rf"|{_N}\s+and\s+a\s+(?:half|quarter)\s+{_HOUR}"
            rf"|{_N}[\s-]?{_HOUR}(?:\s+and\s+a\s+(?:half|quarter)|(?:\s+and)?\s+{_N}\s?{_MIN})?"
