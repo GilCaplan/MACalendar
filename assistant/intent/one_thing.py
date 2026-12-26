@@ -12,6 +12,9 @@ _NAME = _MY + r"(?P<name>[^?]+?)"
 _END = r"(?:\s+(?:again|happening|scheduled|booked))?\s*[.?!]*$"
 _WHEN = r"^(?:and\s+)?(?:when|(?:at\s+)?what\s+(?:time|day|date))"
 
+#: "is the gym on tuesday at 6 or 7" was booked as "Gym or 7"
+_THIS_OR_THAT = r"\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\.?)?\s+or\s+(?:at\s+)?\d"
+
 #: (the question, what is asked about the thing); the first that fits
 _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
     (rf"{_WHEN}{_IS}{_MY}next\s+{_NAME}{_END}", "when"),
@@ -33,6 +36,7 @@ _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
     (rf"^what(?:{_IS}|\s+(?:do\s+(?:i|we)\s+have|am\s+i\s+doing)\s+)(?:right\s+|just\s+)?before\s+{_NAME}{_END}", "before"),
     (rf"^who\s+(?:am|are)\s+(?:i|we)\s+(?:having\s+|doing\s+)?{_NAME}\s+with{_END}", "who"),
     (rf"^did\s+(?:i|we)\s+(?:already\s+)?(?:add|book|schedule|put\s+in|save)\s+{_NAME}(?:\s+(?:already|yet))?{_END}", "any"),
+    (rf"^is\s+(?:the|my|our)\s+(?P<name>[^?]+?)\s+at\s+{_THIS_OR_THAT}", "when"),
     (rf"^do\s+(?:i|we)\s+(?:still\s+)?have\s+(?!to\b){_NAME}{_END}", "any")))
 
 _FREE = re.compile(r"^\s*(?:am\s+i|are\s+we)\s+(free|available|busy|booked)\b", re.I)
@@ -58,7 +62,7 @@ _A_THING = r"(?:thing|event|meeting|appointment|plan)"
 #: "what's my first thing on monday" was asked about 8 AM; "my last meeting" got the whole day
 _FIRST_LAST = re.compile(rf"^(?:what|when)(?:'s|\s+is|\s+time\s+is)?\s+(?:my\s+|the\s+)?(first|last)\s+{_A_THING}(?:\s+(?:i\s+have|on\s+my\s+calendar))?{_ON_DAY}", re.I)
 #: a question that opens like a sentence to be booked
-WHO_OR_WHETHER = re.compile(r"^\s*(?:who\s+(?:am|are)\s+(?:i|we)\s+[^?]+?\s+with\b|did\s+(?:i|we)\s+(?:already\s+)?(?:add|book|schedule|put\s+in|save)\s)", re.I)
+WHO_OR_WHETHER = re.compile(rf"^\s*(?:is\s+(?:the|my|our)\s+[^?]+?\s+at\s+{_THIS_OR_THAT}|who\s+(?:am|are)\s+(?:i|we)\s+[^?]+?\s+with\b|did\s+(?:i|we)\s+(?:already\s+)?(?:add|book|schedule|put\s+in|save)\s)", re.I)
 _SIDE = re.compile(r"\b(after|before)\s+(?:about\s+)?(\d{1,2}(?::\d\d)?\s*(?:[ap]\.?m\b\.?)?|noon|midday|lunch(?:time)?)(?!\s*(?:st|nd|rd|th|/|january|february|march|april|may|june|july|august|september|october|november|december)\b)", re.I)
 _REST = re.compile(r"\b(?:left|remaining|the\s+rest\s+of|still\s+to\s+come)\b.*\b(?:today|tonight|day)\b", re.I)
 #: a word that names no one thing on a calendar

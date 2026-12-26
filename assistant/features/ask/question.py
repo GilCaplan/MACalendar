@@ -272,6 +272,15 @@ def change_asked(question: str, today: _dt.date) -> str:
     return ""
 
 
+#: "what do I have on Monday", in either language, with no word of a to-do in it
+_WHATS_ON = re.compile(r"^\W*(?:what(?:'s|\u2019s| is) on|what do i have|what am i doing|\u05de\u05d4 \u05d9\u05e9|\u05de\u05d4 \u05d0\u05e0\u05d9 \u05e2\u05d5\u05e9\u05d4)", re.I)
+_OF_TO_DOS = re.compile(r"\b(?:tasks?|to-?dos?|due|lists?|finish\w*|to do)\b|\u05de\u05e9\u05d9\u05de|\u05de\u05d8\u05dc|\u05e8\u05e9\u05d9\u05de|\u05dc\u05e2\u05e9\u05d5\u05ea", re.I)
+
+
+def whats_on(question: str) -> bool:
+    return bool(_WHATS_ON.match(question) and not _OF_TO_DOS.search(question))
+
+
 def small_talk(question: str) -> bool:
     return bool(_SMALL.fullmatch(question.strip()))
 

@@ -923,7 +923,7 @@ window.SYSTEM = {
      "n": 2,
      "out": "round 1 of 4",
      "say": "Then it must answer with what it has",
-     "line": 420,
+     "line": 423,
      "code": [
       "for round_no in range(MAX_ROUNDS + 1):         # the one more only for a look-up written as the last answer",
       "    last = round_no >= MAX_ROUNDS - 1"
@@ -937,7 +937,7 @@ window.SYSTEM = {
      "n": 3,
      "out": "tool_calls: free_time(start=\"2026-12-28\")",
      "say": "The model asks to look something up",
-     "line": 425,
+     "line": 428,
      "code": [
       "msg = _ask_model(store, tid, cfg, model, doing, call,",
       "                 _model.payload(model, messages, num_predict, None if last else offered, ctx), say)",
@@ -952,7 +952,7 @@ window.SYSTEM = {
      "n": 3,
      "out": "a tool it may use",
      "say": "Not on the list, or a tab you closed: refused",
-     "line": 1167,
+     "line": 1207,
      "code": [
       "tool = TOOLS.get(name)",
       "if tool is None or not tabs.get(tool.tab, DEFAULT_TABS.get(tool.tab)):",
@@ -967,7 +967,7 @@ window.SYSTEM = {
      "n": 1,
      "out": "13:00–14:00, 15:00–18:00",
      "say": "Plain code reads your calendar",
-     "line": 1177,
+     "line": 1217,
      "code": [
       "return tool.read(db, args, today)"
      ]
@@ -994,7 +994,7 @@ window.SYSTEM = {
      "n": 2,
      "out": "[]  so you see the answer",
      "say": "A time from nowhere is sent back",
-     "line": 442,
+     "line": 445,
      "code": [
       "strange = [] if wrong else _checks.unread(text, messages)",
       "kind = \"claim\" if wrong else \"times\" if strange else \"\""
@@ -1003,7 +1003,7 @@ window.SYSTEM = {
    ]
   }
  ],
- "commit": "92ac2191",
+ "commit": "545c83f5",
  "date": "26 December 2026"
 };
 </script>
