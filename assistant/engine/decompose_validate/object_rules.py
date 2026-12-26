@@ -723,6 +723,7 @@ _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
     (r"(?:move|push|shift|reschedule|postpone|bump)\s+(?:everything|(?:all|both)\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?))\b(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)",
      "I move one event at a time. Say which one"),
     (r"(?:move|push|shift|reschedule|postpone|bump)\s+all\s+(?:(?:of|the|my|today['\u2019]?s|tomorrow['\u2019]?s)\s+)*(?:tasks?|to-?\s?dos?)\b", "I move one to-do at a time. Say which one"),
+    (r"if\s+(?!possible|you\s+can|you\s+could|that)\S.*?\b(?:cancel|delete|remove|move|push|reschedule|add|book|schedule|create)\s+\S|(?:cancel|delete|remove|move|push|reschedule|postpone)\s+\S.*\s(?:if|unless)\s+(?!possible|you\s+can|you\s+could|that)\S", "I can't wait for an \"if\". Say it when you know"),
     (r"stop\s+repeating\s+\S", "Say \"delete the … series\" and I'll take off every one from today on"),
     (r"(?:delete|cancel|clear|remove|erase|wipe)\s+(?:everything\b|all\s+(?:(?:of|the|my)\s+)*(?:events?|meetings?|appointments?|plans)\b(?!\s+(?:with|about|for|called)\b)|my\s+(?:(?:whole|entire)\s+)?(?:schedule|calendar|day|week|morning|afternoon|evening)\b(?!\s+(?:event|entry|item|meeting|appointment|call|class)\b))"
      r"(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)", "I delete one event at a time. Say which one")))
@@ -739,6 +740,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
      "I can't count back from an event yet. Say the day to remind you"),
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
+    (r"if\s+(?!possible|you\s+can|you\s+could|that)\S.*?\b(?:add|book|schedule|create)\s+\S", "I can't wait for an \"if\". Say it when you know"),
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"remind\s+me\s+(?:about|of)\s+(?:the|my|our)\s+(?!.*(?:\bat\s+\d|day\b|tomorrow|tonight))\S+(?:\s+\S+){0,3}?\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),

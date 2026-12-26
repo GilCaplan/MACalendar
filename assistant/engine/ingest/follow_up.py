@@ -110,10 +110,15 @@ def _once_more(row_id: int, title: str, day: str, at: str | None) -> str | None:
 _TWO = re.compile(rf"^(?P<lead>\s*(?:please\s+)?(?:delete|cancel|remove|mark|move|push|reschedule|postpone|tick\s+off|check\s+off)\s+)(?P<names>[^,;?]+?(?:,\s*[^,;?]+?)*,?\s+and\s+[^,;?]+?)(?P<tail>\s+(?:as\s+(?:done|complete[d]?)|(?:off|from)\s+(?:my|the)\s+[\w\s-]*(?:list|calendar)|(?:on\s+)?{_DAY}(?:\s+\d{{4}}-\d\d-\d\d)?|(?:to|by|until)\s+\S.*))?[\s.!]*$", re.I)
 
 
+_THEN_NEW = re.compile(r"^(?P<first>\s*(?:please\s+)?(?:delete|cancel|remove)\s+[^;?]+?)(?P<then>,?\s+(?:and|then)\s+(?:then\s+)?(?:add|book|schedule|create)\s.*)$", re.I)
+
+
 def _two_of_them(text: str) -> str:
     """"Delete eye test and yoga" took off the first and never said so of the second
     (2026-12-26). When both are names on the calendar or a list, it is two requests;
     one thing called "milk and eggs" stays one."""
+    if more := _THEN_NEW.match(text):               # "delete piano and yoga and add gym at 7"
+        return _two_of_them(more["first"]) + more["then"]
     if not (m := _TWO.match(text)):
         return text
     names = [re.sub(r"^(?:the|my)\s+", "", n.strip(), flags=re.I) for n in re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", m["names"]) if n.strip()]
