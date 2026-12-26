@@ -295,3 +295,4 @@ class QueryScheduleIntent(BaseIntent):
     about: str | None = None  # what is asked (intent/one_thing.py): "when", "end", "where", "free", "gaps", "rest" …
     at: str | None = None     # "am I free tomorrow at 3": the hour asked about
     until: str | None = None  # and the end of it, for "from 3 to 5"
+    minutes: int | None = None  # "when do I have two hours free": how long the free time must be

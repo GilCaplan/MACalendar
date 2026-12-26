@@ -2267,6 +2267,9 @@ _ROUTE_OVERRIDES = [
     # F19: two very common spoken query shapes the router had no rule for
     (re.compile(r"^\s*do\s+i\s+have\b"), "query_schedule"),
     (re.compile(r"^\s*am\s+i\s+(?:free|busy|available)\b"), "query_schedule"),
+    (_one_thing._TIME_FOR, "query_schedule"),
+    (_one_thing._DAY_EDGE, "query_schedule"),
+    (re.compile(r"^\s*who\s+am\s+i\s+(?:meeting|seeing)\b"), "query_schedule"),
     (re.compile(r"^\s*(?:where(?:\s+is|\s*['\u2019]s)|how\s+long\s+(?:is|does|will)\s+(?!it\b)|who(?:\s+is|\s*['\u2019]s)\s+(?:coming|going|invited|at|in|joining|attending)\b)"), "query_schedule"),
 ]
 
@@ -3749,6 +3752,8 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
             from assistant.engine.decompose_validate.resolve import resolve_clock, resolve_range
             start, end = resolve_range(span_lower) or (resolve_clock(span_lower), None)     # a bare "at 3" is the afternoon
             slots["at"], slots["until"] = start or temporal["start_time"], end
+        if not slots.get("title"):
+            slots.update(_one_thing.side(span_lower))
         # "am I free tuesday AFTERNOON" asks about those hours, not the day
         part = re.findall(r"\b(?:morning|afternoon|evening|night)\b", span_lower.replace("tonight", "night"))
         if len(part) == 1 and scope != "week" and not re.search(r"\bat\s+\d|\d\s*(?::|[ap]\.?m\b)", span_lower):

@@ -145,6 +145,11 @@ def asked(text: str, today: dt.date) -> dict:
     if days := ahead(text, today, asked=True):
         return {"scope": "today", "date": days.first.isoformat(), "last": days.last.isoformat()}
     low = text.lower()
+    if len(named := listed(low)) > 1:                   # "what's on saturday and sunday"
+        from assistant.engine.decompose_validate.resolve import resolve_date
+        days = sorted(filter(None, (resolve_date(d, today) for d in named)))
+        if len(days) == len(named):
+            return {"scope": "today", "date": days[0], "last": days[-1]}
     if A_DAY.search(low):                               # "on tuesday next week" is that one day
         return {}
     if re.search(r"\b(?:this|the)\s+weekend\b", low):
