@@ -198,7 +198,7 @@ class AppSettings: ObservableObject {
     /// The Shabbat / yom tov rule for what the ENGINE books (DEVQA Q59, Gil
     /// 2026-09-26): a series skips those days and a one-off is added with a
     /// note. On by default; shared with the Mac as `observance.enabled`, which
-    /// the Mac's "Keep engine-made events off Shabbat & yom tov" box also sets.
+    /// the Mac's "Keep the assistant's events off Shabbat & yom tov" box also sets.
     @Published var observanceEnabled: Bool {
         didSet { UserDefaults.standard.set(observanceEnabled, forKey: "observanceEnabled") }
     }

@@ -71,7 +71,7 @@ final class DeviceLocation: NSObject, ObservableObject {
             pending = true
             manager.requestLocation()
         default:
-            status = "Location is off, so sundown uses the place set on your host."
+            status = "Location is off, so sundown uses the place set on \(Hub.the)."
         }
     }
 

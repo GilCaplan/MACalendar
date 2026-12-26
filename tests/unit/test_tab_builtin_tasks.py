@@ -172,13 +172,17 @@ def test_lists_order_done_and_a_counted_clear(api, tabs):
         tabs.view("tasks")["data"]["done"]["clear"]["count"] == 0
 
 
+def _day(d):
+    return f"{d:%a} {d.day} {d:%b}"
+
+
 def test_a_linked_task_is_unlinked(api, tabs):
     tabs.act("tasks", "todo.create", {"title": "Book the hall"})
     tid = _todos(api)[0]["id"]
     tabs.act("tasks", "todo.to_event", None, tid)
     data = tabs.view("tasks")["data"]
     assert [i["linked"] for i in data["open"]["items"] + data["general"]["items"]] == [
-        f"Book the hall, {datetime.date.today().isoformat()}"]   # the event's title and day
+        f"On the calendar, {_day(datetime.date.today())}"]   # its own name is on the card already
     tabs.act("tasks", "todo.unlink", None, tid)
     assert _todos(api)[0]["linked_event_id"] is None
 
@@ -291,7 +295,7 @@ def test_a_task_is_linked_to_an_event_picked_from_its_list(api, tabs):
     tabs.act("tasks", "todo.link", None, row["id"])
     data = tabs.view("tasks")["data"]
     item = next(i for i in data["open"]["items"] + data["general"]["items"] if i["id"] == tid)
-    assert item["linked"] == f"Recital, {day}" and item["whose"] == "Mine"
+    assert item["linked"] == f"Recital, {_day(datetime.date.fromisoformat(day))}" and item["whose"] == "Mine"
     again = tabs.act("tasks", "block.query", {"item": tid, "detail": "link"}, "general")
     assert next(r for r in again["rows"] if r["title"] == "Recital")["linked"] == "Linked"
 

@@ -158,7 +158,7 @@ private struct DayCell: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, minHeight: 56)
-        .padding(.top, 4)
+        .padding(.top, 4).padding(.bottom, 3)        // the line under the week touched the Hebrew date
         .background(isCurrentMonth ? Color(.systemBackground) : Color(.systemGroupedBackground))
         // The whole day by its kind (TASKS 78), under the content.
         .background(settings.showHolidays ? tints.tint(dateStr) : nil)

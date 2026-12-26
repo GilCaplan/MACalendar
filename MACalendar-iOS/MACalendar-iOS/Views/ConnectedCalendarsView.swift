@@ -186,7 +186,7 @@ struct ConnectedCalendarsView: View {
             Section {
                 if let s = status {
                     Text(s.enabled
-                         ? "\(Hub.The) syncs every \(s.intervalMinutes) min, calendar open or not. Last run \(Self.when(s.lastRun?.finished))\(s.running ? " · syncing now…" : "")."
+                         ? "\(Hub.The) syncs every \(s.intervalMinutes) min, calendar open or not. \(s.lastRun?.finished == nil ? "Not run yet" : "Last run \(Self.when(s.lastRun?.finished))")\(s.running ? " · syncing now…" : "")."
                          : "Automatic sync is switched off on \(Hub.the).")
                         .font(.footnote).foregroundColor(.secondary)
                 } else if let e = loadError {

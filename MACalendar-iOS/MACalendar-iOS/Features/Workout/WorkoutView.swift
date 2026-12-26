@@ -107,6 +107,7 @@ struct WorkoutView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .bottom) { Color.clear.frame(height: 96) }      // the last row scrolls clear of the button
             .overlay(alignment: .bottom) {
                 VoiceButton(onResponse: handleVoiceResponse)
                     .padding(.bottom, 24)

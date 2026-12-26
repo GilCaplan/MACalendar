@@ -25,6 +25,8 @@ struct TranslateView: View {
     @State private var startedFromUsual = false
     @State private var jobs: [TranslateJob] = []
     @State private var message = ""
+    /// `message` says the server is not there: it goes when the server answers
+    @State private var away = false
     @State private var picking = false
     @State private var photo: PhotosPickerItem?                     // a picture from the photo library
     @State private var sending = false
@@ -310,9 +312,11 @@ struct TranslateView: View {
     private func refresh() async {
         do {
             jobs = try await api.translateJobs()
+            if away { message = ""; away = false }
         } catch where APIClient.isCancellation(error) {
         } catch {
             message = error.localizedDescription
+            away = true
         }
     }
 

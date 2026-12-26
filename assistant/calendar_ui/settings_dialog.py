@@ -834,7 +834,7 @@ def open_settings(self) -> None:
                 if str(b.property("hex")).lower() != _ob.DEFAULT_DAY_COLORS[k].lower()}
     # DEVQA Q59 (Gil, 2026-09-26): the rule is a master switch. The label says
     # what it does NOW — a one-off is added with a note, not refused.
-    observance_cb = QCheckBox("Keep engine-made events off Shabbat && yom tov")
+    observance_cb = QCheckBox("Keep the assistant's events off Shabbat && yom tov")
     observance_cb.setObjectName("observance_enabled_cb")
     observance_cb.setToolTip(
         "For what the assistant books by voice (never your own edits):\n"

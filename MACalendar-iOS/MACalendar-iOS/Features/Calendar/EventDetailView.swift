@@ -208,7 +208,7 @@ struct EventDetailView: View {
                 }
                 Section {
                     Picker("Reminder", selection: $reminderChoice) {
-                        Text("Inherit").tag(-1)
+                        Text("As the category").tag(-1)
                         Text("None").tag(0)
                         ForEach([5, 10, 15, 30, 60], id: \.self) { m in
                             Text("\(m) min before").tag(m)
@@ -223,7 +223,7 @@ struct EventDetailView: View {
                     if let note = suppressionNote {
                         Label(note, systemImage: "moon.stars")
                     } else if reminderChoice == -1 {
-                        Text("Inherit uses the category's lead time, set on \(Hub.the). Per-event reminders are off by default — Settings › Notifications is the one summary this phone shows.")
+                        Text("As the category: its own lead time, set on \(Hub.the). Per-event reminders are off by default — Settings › Notifications is the one summary this phone shows.")
                     }
                 }
                 // On a NEW event too (2026-09-25): until then a repeat could
@@ -812,7 +812,7 @@ private struct RepeatsSection: View {
         if recurrence.isEmpty {
             return isSeries
                 ? "Saving stops the series here — the events after this one are removed."
-                : "Pick a cadence to turn this into a series of linked events."
+                : "Choose how often to turn this into a series of linked events."
         }
         var text = RepeatHint.caption(recurrence: recurrence, start: startDate,
                                       end: recurrenceEnd, recurDays: recurDays)
