@@ -2069,6 +2069,7 @@ to keep:
   workouts, assignments and tracked time, for the days it names; "what should I do first" gets the to-dos by due date.
   A tab that is off is said to be off, not worked out from events. "And before 9:30?" and "the day after?" keep the
   day of the question before (`question.going_on`).
+  A holiday asked for by name is found however far off, an exercise by its name brings the sets, and "earned" the money.
 - **Code does what a model gets wrong.** Hours are added up, the next and last
   time found, clashes and Shabbat times worked out, dates and weekdays written.
   A lookup is held to the days that were asked about, and a clock time that is in

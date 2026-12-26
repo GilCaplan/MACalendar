@@ -1224,6 +1224,9 @@ def test_every_tab_gives_the_model_each_field_with_a_value_and_none_empty(db):
                                  "tags": [], "words": ""})["text"]
         assert "notes: sport clothes" in text and "earned 50.00 ILS" in text and "Squat: 8 reps at 60 kg" in text
         assert "partners Noa" in text and "None" not in text
+        # an exercise by its name, and what was earned: "no information about your squats" (2026-12-26)
+        assert "Squat: 8 reps at 60 kg" in "\n".join(tools.asked_also(db, ALL, "how did my squats go this week?", TODAY, []))
+        assert "earned 50.00 ILS" in "\n".join(tools.asked_also(db, ALL, "how much did I earn this week?", TODAY, []))
     finally:
         for x in (tid, bare):
             db.delete_todo(x)
@@ -1707,6 +1710,21 @@ def test_what_a_question_is_about_is_said_beside_it_or_said_to_be_off(db, q, tab
     off = tools.asked_also(db, {**ALL, tab: False}, q, TODAY, [])
     assert len(off) == 1 and "switched off in MAChatbot's settings" in off[0]
     assert tools.asked_also(db, ALL, "what's on tomorrow?", TODAY, []) == []
+
+
+@pytest.mark.parametrize("q, name", [("when is Purim this year?", "Purim"), ("when does passover start?", "Pesach"), ("when's Yom Kippur?", "Yom Kippur"), ("when is Hanukkah?", "Chanuka")])
+def test_a_holiday_by_its_name_is_found_however_far_off(db, q, name):
+    from assistant import hebrew_calendar
+    d = next(h for h in hebrew_calendar.enumerate_holidays(TODAY, TODAY.replace(year=TODAY.year + 1)) if h.name_en == name)
+    said = [x for x in tools.asked_also(db, ALL, q, TODAY, []) if x.startswith("- the next ")]
+    assert len(said) == 1 and f"the next {name}:" in said[0] and d.gregorian_end.isoformat() in said[0]
+
+
+def test_a_greeting_has_no_list_under_it(db):
+    from assistant.features.ask import cards
+    asked = {"kind": "events", "from": TODAY.isoformat(), "to": TODAY.isoformat()}
+    assert cards.build(db, ALL, asked, [], TODAY, "Good morning! How are you?") is None
+    assert cards._HELLO.match("good morning, what's on today?") is None
 
 
 def test_the_week_of_a_day_is_the_whole_week():

@@ -149,13 +149,17 @@ def made(kind: str, rows: list[dict], span: str, today: _dt.date, db=None) -> di
             "groups": groups, "left": len(rows) - len(kept)}
 
 
+#: "good morning, how are you?" was answered with the week's ten events under it
+_HELLO = re.compile(r"^(?:\W*(?:hi|hey|hello|good (?:morning|afternoon|evening|night)|how are you(?: doing)?(?: today)?|thank(?:s| you)(?: so much| a lot)?|there))+\W*$", re.I)
+
+
 def build(db, tabs: dict, asked: dict | None, found: list[tuple[str, dict, dict]], today: _dt.date,
           question: str = "") -> dict | None:
     """The list for one answer. `asked` is its SHOW line; `found` is
     [(tool, args, result)], what its tools returned, used when there is none. A
     day the QUESTION names wins over the days either of them chose, and what
     it names over everything else on those days."""
-    if asked and asked["kind"] == "nothing":
+    if asked and asked["kind"] == "nothing" or _HELLO.match(question):
         return None
     look = [(n, a, got) for n, a, got in reversed(found) if n in _tools.TOOLS and _tools.TOOLS[n].card]
     kind = asked["kind"] if asked else _tools.TOOLS[look[0][0]].card if look else ""
