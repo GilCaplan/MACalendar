@@ -1,29 +1,32 @@
 #!/usr/bin/env python3
-"""MACalendar installer, stage two — the same on macOS, Linux and Windows.
+"""MACalendar installer, stage two: the same on macOS, Linux and Windows.
 
-Stage one (``install-macalendar.sh`` — macOS and Linux, it detects which —
-its double-clickable Mac wrapper ``install-macalendar-mac.command``, or
-``install-macalendar-windows.ps1``) installs what this needs to run — git,
-Python 3.11+, Ollama and uv — fetches the code if it is not there, and runs this.
-Everything else happens here, with the standard library only (nothing is
-installed yet when it starts):
+Stage one (``install-macalendar.sh`` for macOS and Linux,
+``install-macalendar-windows.ps1`` for Windows) installs git and what is needed
+to build with, fetches the code if it is not there, and runs this. Everything
+else happens here, with the standard library only (nothing is installed yet
+when it starts), on any Python from 3.9:
 
-    0. an existing install?  update it, delete and reinstall it, or leave it
-    1. the code         ROOT/MACalendar (a git checkout)
-    2. its packages     ROOT/MACalendar/.venv, from uv.lock with uv (pip if
-                        uv is missing, or with --no-uv)
-    3. the settings     config.yaml from config.example.yaml, once
-    4. the role         primary (the brain) or a model helper (DEVQA Q70)
-    5. Jude (optional)  ROOT/JudeTheJudaicChatBot, its packages, its index
-    6. the model        ollama pull, for what config.yaml names
-    7. the apps         where YOU choose: macOS /Applications/MACalendar APPs,
+    1. an existing install?  update it, delete and reinstall it, or leave it
+    2. the code         ROOT/MACalendar (a git checkout)
+    3. the questions    all of them, with the size, the time and the free space;
+                        nothing is asked after this
+    4. the tools        uv and Ollama
+    5. the packages     ROOT/MACalendar/.venv, from uv.lock, on a Python 3.12
+                        that uv brings
+    6. the settings     config.yaml from config.example.yaml, once
+    7. the role         the main device, one that joins it, or a model helper (Q70)
+    8. Jude (optional)  ROOT/JudeTheJudaicChatBot, its packages, its index
+    9. the models       speech, language, photos, scans (a helper: language only)
+   10. the apps         where YOU choose: macOS /Applications/MACalendar APPs,
                         the Desktop or any folder; Linux the applications menu
                         and Windows the Start menu, each optionally also on the
                         Desktop
-    8. open at login    optional
-    9. check it         five checks, ✓ or ✗ (``--verify`` runs only this)
-   10. start it         MACalendar Server, which offers the pairing QR
-   11. tidy up          offer to delete the installer file you downloaded
+   11. open at login    optional
+   12. check it         ✓ or ✗ per line (``--verify`` runs only this); it says
+                        "Installed" only when nothing failed
+   13. start it         MACalendar Server, which offers the pairing QR
+   14. tidy up          delete the installer file you downloaded, if you said so
 
 Everything lives in ONE folder, ROOT (``~/MACalendar`` unless you say
 otherwise). Run it again to update: every step is safe to repeat.
@@ -31,7 +34,7 @@ otherwise). Run it again to update: every step is safe to repeat.
     python3 install.py --help      (every option; FOR_AI_AGENTS.md explains them)
 
 DEVQA Q70/Q71. Personal data is never here: it lives in ~/.assistant_tools,
-and nothing here — not even "delete and reinstall" — touches it.
+and nothing here, not even "delete and reinstall" or ``--remove``, touches it.
 """
 
 from __future__ import annotations
@@ -40,6 +43,7 @@ import argparse
 import json
 import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -48,9 +52,15 @@ from pathlib import Path
 REPO_URL = "https://github.com/GilCaplan/MACalendar.git"
 JUDE_URL = "https://github.com/GilCaplan/JudeTheJudaicChatBot.git"
 JUDE_INDEX = "RockyCo/jude-judaic-data"          # 2.2 GB, on Hugging Face
-MIN_PY = (3, 11)
+MIN_PY = (3, 9)                                   # for THIS file; the app gets its own
+PYTHON = "3.12"                                   # the app's, brought by uv
 APPS_DIR = Path("/Applications/MACalendar APPs")
 INSTANCE = "macalendar-server-host"               # assistant/host/tray.py
+#: What a first install downloads, in GB (measured 2026-12-26), and how much
+#: more than that it takes on the disk once unpacked.
+DOWNLOAD_GB = {"packages": 0.8, "Ollama": 1.8, "language model": 5.2, "speech": 0.15,
+               "photos and scans": 0.75, "Jude": 2.5}
+UNPACKED = 1.6
 #: This file as it was when it started — a pull that changes it hands over to
 #: the new one, so an update always finishes with the newest installer.
 _MY_SOURCE = Path(__file__).read_bytes()
@@ -69,6 +79,13 @@ class Installer:
         self.state = "fresh"                 # fresh | update | reinstall | keep
         self.apps_dir = APPS_DIR             # macOS: where the apps go
         self.desktop_icons = False           # Linux / Windows: also on the Desktop
+        self.build = True                    # macOS: may the apps there be rebuilt?
+        self.failed: list = []               # the checks that failed: (name, what to do)
+
+    @property
+    def quiet(self) -> bool:
+        """Nobody to ask: every question takes its default."""
+        return self.a.yes or self.a.dry_run or not sys.stdin.isatty()
 
     # paths inside the venv differ on Windows
     def venv_python(self, checkout: Path | None = None) -> Path:
@@ -76,11 +93,8 @@ class Installer:
         return base / ("Scripts/python.exe" if self.system == "Windows" else "bin/python")
 
     def find_uv(self) -> str | None:
-        """uv, if stage one installed it (or it was already here). Its own
-        installer puts it in ~/.local/bin, which a fresh shell may not have on
-        PATH yet. None means pip, as before uv (2026-12-19)."""
-        if getattr(self.a, "no_uv", False):
-            return None
+        """uv. Its own installer puts it in ~/.local/bin, which a fresh shell
+        may not have on PATH yet."""
         found = shutil.which("uv")
         if found:
             return found
@@ -89,6 +103,13 @@ class Installer:
             if (d / exe).is_file():
                 return str(d / exe)
         return None
+
+    def find_ollama(self) -> str | None:
+        return shutil.which("ollama") or next(
+            (p for p in ("/opt/homebrew/bin/ollama", "/usr/local/bin/ollama",
+                         "/Applications/Ollama.app/Contents/Resources/ollama",
+                         os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"))
+             if os.path.isfile(p)), None)
 
     def say(self, text: str) -> None:
         print(f"\n▸ {text}", flush=True)
@@ -110,7 +131,7 @@ class Installer:
         return r.returncode
 
     def ask(self, question: str, default: bool) -> bool:
-        if self.a.yes or self.a.dry_run or not sys.stdin.isatty():
+        if self.quiet:
             return default
         hint = "[Y/n]" if default else "[y/N]"
         got = _input(f"\n? {question} {hint} ").strip().lower()
@@ -119,21 +140,90 @@ class Installer:
     def choose_role(self) -> str:
         if self.a.role:
             return self.a.role
-        if self.a.yes or self.a.dry_run or not sys.stdin.isatty():
+        if self.state != "fresh":            # what this computer already is
+            try:
+                state = Path(os.environ.get("MACALENDAR_HOST_STATE")
+                             or Path.home() / ".assistant_tools" / "host.json")
+                return "helper" if json.loads(state.read_text()).get("role") == "helper" else "primary"
+            except (OSError, ValueError, AttributeError):
+                return "primary"
+        if self.a.hub:
             return "primary"
-        print("\n? What is this computer for?\n"
-              "   1. The primary — the brain. Your calendar lives here and your phone\n"
-              "      connects to it. (Choose this for your first computer.)\n"
-              "   2. A model helper — it only lends its model to a primary elsewhere.")
-        return "helper" if _input("  1 or 2 [1]: ").strip() == "2" else "primary"
+        near = "" if self.a.dry_run else main_device_nearby()
+        if self.quiet:
+            if near:
+                raise SystemExit(f"✗ A main device already answers on this network: {near}\n  Say what this "
+                                 f"computer is: --hub {near} (it joins that one), --role helper,\n"
+                                 "  or --role primary (a separate second calendar).")
+            return "primary"
+        print("\n? Is this your main device?"
+              + (f" (There is one on this network already: {near})" if near else "") + "\n"
+              "   1. Yes. Your calendar lives here, and your phone and other computers join it.\n"
+              "   2. No, it joins the main device I have, and shows the same calendar.\n"
+              "   3. No, it only lends its model to the main device (a model helper).")
+        default = "2" if near else "1"
+        got = _input(f"  1, 2 or 3 [{default}]: ").strip() or default
+        if got == "1" and near and not self.ask("Two main devices are two separate calendars. "
+                                                "Make this one a second main device anyway?", False):
+            got = "2"
+        while got == "2" and not self.a.hub:
+            self.a.hub = _input("  The main device's address, as MACalendar Server shows it there"
+                                + (f" [{near}]" if near else "") + ": ").strip() or near
+        return "helper" if got == "3" else "primary"
+
+    def questions(self) -> None:
+        """Everything that is asked, before anything big is downloaded. An
+        update keeps every answer given at the first install and asks nothing."""
+        fresh = self.state == "fresh"
+        self.name = self.a.device_name if self.a.device_name is not None \
+            else os.environ.get("MACALENDAR_DEVICE_NAME", "")
+        if fresh and not self.name and self.a.device_name is None and not self.quiet:
+            # TASKS item 62: optional, Enter keeps the computer's own name
+            self.name = _input("\n? A name for this computer, as your phone will show it "
+                               "(Enter = its own name): ").strip()
+        self.this_role = self.choose_role()
+        if self.a.hub and "://" not in self.a.hub:
+            self.a.hub = "http://" + self.a.hub
+        # a calendar from before is never merged by itself (join_main_device)
+        self.own_calendar = any((Path.home() / ".assistant_tools").glob("**/calendar.db"))
+        self.with_jude = self.this_role == "primary" and (
+            self.a.jude == "yes" if self.a.jude else fresh and self.ask(
+                "Install Jude, the Judaic study assistant? (optional; 2.5 GB with its library)", False))
+        if not self.a.no_apps:
+            self.choose_icons()
+        self.login = fresh and not self.a.no_autostart and self.ask(
+            "Start MACalendar Server when you log in?", True)
+        if self.a.installer_file:
+            self.delete_file = self.may_delete_file()
+        if fresh:
+            self.size_and_space()
+
+    def size_and_space(self) -> None:
+        parts = {"packages"} | ({"language model"} if not self.a.no_model else set())
+        if self.this_role == "primary":
+            parts |= {"speech"} | ({"photos and scans"} if not self.a.no_model else set())
+        if self.with_jude:
+            parts.add("Jude")
+        if not self.a.no_model and not self.find_ollama():
+            parts.add("Ollama")
+        size = round(sum(DOWNLOAD_GB[p] for p in parts) + 0.5)
+        need = round(size * UNPACKED)
+        there = next(p for p in (self.root, *self.root.parents) if p.exists())
+        free = shutil.disk_usage(there).free / 1e9
+        print(f"\n  It downloads about {size} GB, takes about {need} GB on the disk "
+              f"({free:.0f} GB are free)\n  and needs about {5 + size * 80 / 60:.0f} minutes "
+              "on a 100 Mbit connection.")
+        if free < need and not self.a.dry_run and not self.ask(
+                "That is not enough free space. Go on anyway?", False):
+            raise SystemExit("\n✗ Not installed: make room first, then run the installer again.")
+        print("  Nothing more is asked: you can leave it alone now.")
 
     # -- the steps ---------------------------------------------------------------
 
     def check_python(self) -> None:
         if sys.version_info < MIN_PY:
-            raise SystemExit(f"✗ Python {MIN_PY[0]}.{MIN_PY[1]}+ is needed; this is "
-                             f"{platform.python_version()}. The stage-one installer "
-                             "for your system installs it.")
+            raise SystemExit(f"✗ Python {MIN_PY[0]}.{MIN_PY[1]}+ is needed to run this; this is "
+                             f"{platform.python_version()}.")
 
     # -- 0. an existing install ---------------------------------------------------
 
@@ -147,10 +237,10 @@ class Installer:
     def existing(self) -> str:
         """Is MACalendar already installed here? Ask what to do with it.
 
-        Installed = a finished install's marker, or a checkout with its
-        packages (an interrupted install). A bare checkout is what stage one
-        just fetched: that is a fresh install, not an existing one."""
-        found = self.marker() or (self.venv_python().exists() and {"root": str(self.root)})
+        Installed = a finished install's marker. A bare checkout is what stage
+        one just fetched, and one with packages is a try that stopped half way:
+        both are asked everything, as a fresh install."""
+        found = self.marker()
         if not found:
             return "fresh"
         if self.a.existing:
@@ -163,7 +253,7 @@ class Installer:
               + (f";\n  its apps are in {where}" if where else "")
               + (".\n  A MACalendar server is running on this computer; if it is this\n"
                  "  install's, it will be stopped and started again." if running else "."))
-        if self.a.yes or self.a.dry_run or not sys.stdin.isatty():
+        if self.quiet:
             return "update"
         print("\n? What would you like to do?\n"
               "   1. Update it — keep your settings, get the newest version (recommended)\n"
@@ -178,9 +268,8 @@ class Installer:
     def code(self) -> None:
         self.say(f"The code → {self.repo}")
         self.root.mkdir(parents=True, exist_ok=True) if not self.a.dry_run else None
-        if self.state in ("update", "reinstall"):
-            if not self.a.dry_run and stop_running_server(self.root):
-                print("   Stopped the running MACalendar Server (it starts again at the end).")
+        if not self.a.dry_run and stop_running_server(self.root):
+            print("   Stopped the running MACalendar Server (it starts again at the end).")
         mine = self.repo / "install" / "install.py"
         before = mine.read_bytes() if mine.is_file() else b""
         if self.state == "reinstall":
@@ -277,28 +366,50 @@ class Installer:
         os.environ["MACALENDAR_INSTALL_REEXEC"] = "1"
         os.execv(sys.executable, [sys.executable, str(new), *argv, "--existing", "update"])
 
+    def tools(self) -> None:
+        """uv, which brings Python and the packages, and Ollama, which runs the
+        model. Straight after the questions: on Linux Ollama's installer needs
+        the password that was just typed, while it still counts."""
+        def fetch(name: str, url: str, winget: str, check: bool = True) -> None:
+            self.say(f"Installing {name}")
+            self.run(["winget", "install", "-e", "--id", winget, "--source", "winget",
+                      "--accept-source-agreements", "--accept-package-agreements"]
+                     if self.system == "Windows" else ["sh", "-c", f"curl -fsSL {url} | sh"],
+                     check=check, env={"UV_NO_MODIFY_PATH": "1", "OLLAMA_NO_START": "1"})
+        if not self.find_uv():
+            fetch("uv", "https://astral.sh/uv/install.sh", "astral-sh.uv")
+        self.uv = self.find_uv() or "uv"
+        if self.uv == "uv" and not self.a.dry_run:
+            raise SystemExit("\n✗ uv could not be downloaded, and it brings everything else. "
+                             "Check the internet connection, then run the installer again.")
+        if not self.a.no_model and not self.find_ollama():
+            fetch("Ollama", "https://ollama.com/install.sh", "Ollama.Ollama", check=False)
+
+    def new_venv(self, folder: Path, *extra: str) -> None:
+        """A venv on uv's OWN Python: the system's may be too new for a package
+        that has no ready-made copy for it (Fedora, Arch) or too old (Ubuntu 22.04).
+        --seed keeps pip in it (spaCy's model and the scan reader install with it)."""
+        self.run([self.uv, "venv", "--seed", "--python-preference", "only-managed",
+                  "--python", PYTHON, *extra, folder / ".venv"])
+
     def packages(self) -> None:
-        self.say("Its packages (a few minutes the first time)")
+        self.say("The packages")
         py = self.venv_python()
-        extras = ["nlp"]
-        if self.system == "Darwin" and platform.machine() == "arm64":
-            extras.append("mlx")              # Whisper on the Apple GPU
-        uv = self.find_uv()
-        if uv:
-            # The exact versions in uv.lock, the ones CI tested. --seed keeps
-            # pip in the venv (spaCy's model download and the scan reader's
-            # install use it); --inexact leaves what was added beside the
-            # lock (tesserocr) where it is.
-            if not py.exists():
-                self.run([uv, "venv", "--seed", "--python", sys.executable, self.repo / ".venv"])
-            flags = [x for e in extras for x in ("--extra", e)]
-            self.run([uv, "sync", "--frozen", "--inexact", *flags], cwd=self.repo)
-        else:
-            if not py.exists():
-                self.run([sys.executable, "-m", "venv", self.repo / ".venv"])
-            self.run([py, "-m", "pip", "install", "--upgrade", "pip"])
-            self.run([py, "-m", "pip", "install", "-e", f".[{','.join(extras)}]"], cwd=self.repo)
+        extras = ["--extra", "nlp"]
+        if self.apple_chip():
+            extras += ["--extra", "mlx"]      # Whisper on the Apple GPU
+        if not py.exists():
+            self.new_venv(self.repo)
+        elif not self.marker() and self.system != "Windows" \
+                and not any((self.repo / ".venv").glob("lib/python3.1[12]")):
+            self.new_venv(self.repo, "--clear")     # left by a try that failed on another Python
+        # The exact versions in uv.lock, the ones CI tested; --inexact leaves
+        # what was added beside the lock (tesserocr) where it is.
+        self.run([self.uv, "sync", "--frozen", "--inexact", *extras], cwd=self.repo)
         self.run([py, "-m", "spacy", "download", "en_core_web_sm"], cwd=self.repo)
+
+    def apple_chip(self) -> bool:
+        return self.system == "Darwin" and platform.machine() == "arm64"
 
     def settings(self) -> None:
         cfg, example = self.repo / "config.yaml", self.repo / "config.example.yaml"
@@ -308,21 +419,14 @@ class Installer:
             return
         self.plan.append(f"copy {example.name} → {cfg.name}")
         if not self.a.dry_run:
-            shutil.copyfile(example, cfg)
+            text = example.read_text(encoding="utf-8")
+            if self.apple_chip():             # speech on the graphics chip there
+                text = text.replace('stt_engine: "whisper"', 'stt_engine: "mlx"')
+            cfg.write_text(text, encoding="utf-8")
 
     def device_name(self) -> None:
-        """This computer's name, as the phone and History show it (TASKS item
-        62). Optional: Enter, --yes or no terminal keeps the automatic name
-        (the computer's own). --device-name / MACALENDAR_DEVICE_NAME set it
-        without asking, so a scripted install never waits on a prompt."""
-        name = self.a.device_name if self.a.device_name is not None \
-            else os.environ.get("MACALENDAR_DEVICE_NAME")
-        if name is None:
-            if self.a.yes or self.a.dry_run or not sys.stdin.isatty():
-                return
-            name = _input("\n? A name for this computer, as your phone will show it "
-                          "(Enter = its own name): ").strip()
-        if not name.strip():
+        """This computer's name, as the phone and History show it (TASKS item 62)."""
+        if not self.name.strip():
             return
         self.say("This computer's name")
         # The name rides in the environment, never in the command line, and is
@@ -332,10 +436,31 @@ class Installer:
                   "n = device_identity.clean_name(os.environ['MC_DEVICE_NAME']); "
                   "config_store.set_values({'device': {'name': n}}, path='config.yaml'); "
                   "print('   ' + (n or '(automatic)'))"],
-                 cwd=self.repo, env={"MC_DEVICE_NAME": name})
+                 cwd=self.repo, env={"MC_DEVICE_NAME": self.name})
+
+    def join_main_device(self) -> None:
+        """This computer keeps a copy of the main device's calendar (assistant/sync).
+        A NEW one only TAKES it: `sync reconcile` also sends what is here, and a
+        new calendar's ready-made tags would overwrite the main device's."""
+        self.say(f"Joining the main device, {self.a.hub}")
+        self.run([self.venv_python(), "-c",
+                  "import sys; from assistant import config_store; "
+                  "config_store.set_values({'sync': {'hub': sys.argv[1]}}, path='config.yaml')", self.a.hub],
+                 cwd=self.repo)
+        if self.own_calendar:
+            print("   This computer has a calendar of its own from before, so nothing was copied yet.")
+            return
+        self.run([self.venv_python(), "-c",
+                  "import socket; from assistant.config import load_config; from assistant.db import get_db; "
+                  "from assistant.sync.replica import Replica, http_transport; c = load_config().sync; "
+                  "print('  ', Replica(get_db().path, c.replica_name or socket.gethostname(), "
+                  "http_transport(c.hub, c.api_key, timeout=60)).pull(), 'rows copied')"],
+                 cwd=self.repo, check=False)
 
     def role(self, role: str) -> None:
-        self.say(f"This computer is: {'the primary (the brain)' if role == 'primary' else 'a model helper'}")
+        self.say("This computer is: " + (
+            "a model helper" if role == "helper" else "one that joins the main device" if self.a.hub
+            else "the main device"))
         self.run([self.venv_python(), "-m", "assistant.host", "--role", role], cwd=self.repo)
 
     def jude_step(self) -> None:
@@ -345,17 +470,11 @@ class Installer:
         else:
             self.run(["git", "clone", "--depth", "1", JUDE_URL, self.jude])
         jpy = self.venv_python(self.jude)
-        uv = self.find_uv()
         if not jpy.exists():
-            self.run([uv, "venv", "--seed", "--python", sys.executable, self.jude / ".venv"] if uv
-                     else [sys.executable, "-m", "venv", self.jude / ".venv"])
-        # Jude is someone else's repo (a requirements.txt, no lock): uv only
-        # installs it faster.
-        self.run([uv, "pip", "install", "--python", jpy, "-r", "requirements.txt"] if uv
-                 else [jpy, "-m", "pip", "install", "-r", "requirements.txt"], cwd=self.jude)
-        if not (self.jude / "chroma_db").is_dir() and self.ask(
-                "Download Jude's library index now? It is 2.2 GB (Jude can't answer "
-                "without it; you can do it later).", True):
+            self.new_venv(self.jude)
+        # Jude is someone else's repo (a requirements.txt, no lock).
+        self.run([self.uv, "pip", "install", "--python", jpy, "-r", "requirements.txt"], cwd=self.jude)
+        if not (self.jude / "chroma_db").is_dir():       # its library, 2.2 GB
             self.run([jpy, "-m", "pip", "install", "huggingface_hub"], cwd=self.jude)
             self.run([jpy, "-c", "from huggingface_hub import snapshot_download; "
                       f"snapshot_download(repo_id='{JUDE_INDEX}', repo_type='dataset', "
@@ -368,15 +487,19 @@ class Installer:
                   "j['path']='../JudeTheJudaicChatBot'; "
                   "p.write_text(yaml.safe_dump(d, sort_keys=False))"], cwd=self.repo)
 
+    def speech(self) -> None:
+        """The model that turns speech into text, so the first spoken command
+        does not wait for it. The check says so if this did not work."""
+        self.say("The speech model")
+        self.run([self.venv_python(), "-c",
+                  "from assistant.config import load_config; from assistant.stt import speech_model; "
+                  "print('  ', speech_model(load_config(), download=True))"], cwd=self.repo, check=False)
+
     def models(self) -> None:
         self.say("The assistant's model (several GB the first time)")
-        ollama = shutil.which("ollama") or next(
-            (p for p in ("/opt/homebrew/bin/ollama", "/usr/local/bin/ollama",
-                         os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe"))
-             if os.path.isfile(p)), None)
+        ollama = self.find_ollama()
         if not ollama and not self.a.dry_run:
-            print("   Ollama isn't installed, so the model can't be downloaded yet. "
-                  "MACalendar Server will offer it once Ollama is there.")
+            print("   Ollama could not be installed, so the model is not downloaded.")
             return
         ollama = ollama or "ollama"
         # A server must be up for `pull`; start one if nothing answers.
@@ -429,16 +552,15 @@ class Installer:
     }
 
     def photo_data(self) -> None:
-        """Place names (GeoNames, CC BY 4.0) and the face models for Photo Finder. Machine-wide and
+        """Place names (GeoNames, CC BY 4.0) and the models for Photo Finder. Machine-wide and
         not personal; a file already there is kept, so an update does not
-        re-download. Nothing is fatal: without them places stay unknown."""
+        re-download. Nothing is fatal: the check names what is missing."""
         import hashlib
         import io
         import urllib.request
         import zipfile
-        self.say("Photo Finder's offline place names and face models")
-        base = Path(os.environ.get("MACALENDAR_PHOTO_MODELS")
-                    or Path.home() / ".assistant_tools" / "photo_models")
+        self.say("Photo Finder's offline place names and models")
+        base = _photo_folder()
         for folder, url, files in self.PHOTO_DATA:
             dest = base / folder
             if all((dest / f).exists() for f in files):
@@ -472,8 +594,8 @@ class Installer:
     def model_names(self) -> list[str]:
         """What config.yaml names (the engine's model, its verifier, and the
         label embedder) — read through the venv, which has the YAML parser."""
-        if self.a.dry_run and not self.venv_python().exists():
-            return ["<ollama.model from config.yaml>"]
+        if not self.venv_python().exists():
+            return ["<ollama.model from config.yaml>"] if self.a.dry_run else ["llama3.1:8b"]
         out = subprocess.run(
             [str(self.venv_python()), "-c",
              "from assistant.config import load_config; c=load_config().ollama; "
@@ -487,16 +609,24 @@ class Installer:
         """Where the app icons go — the person's choice (DEVQA Q71). An update
         keeps the last answer unless told otherwise."""
         before = self.marker()
-        quiet = self.a.yes or self.a.dry_run or not sys.stdin.isatty()
         if self.system == "Darwin":
-            if self.a.apps_dir:
-                self.apps_dir = Path(self.a.apps_dir).expanduser()
-                return
-            if before.get("apps_dir") and self.state != "fresh":
-                self.apps_dir = Path(before["apps_dir"])
-                return
-            if quiet:
-                return
+            self.choose_mac_folder(before)
+            self.build = self.ours_or_ok()
+            return
+        if self.a.desktop_icons:
+            self.desktop_icons = self.a.desktop_icons == "yes"
+        elif "desktop_icons" in before and self.state != "fresh":
+            self.desktop_icons = bool(before["desktop_icons"])
+        else:
+            where = "the Start menu" if self.system == "Windows" else "the applications menu"
+            self.desktop_icons = self.ask(f"The apps go in {where}. Also put icons on your Desktop?", False)
+
+    def choose_mac_folder(self, before: dict) -> None:
+        if self.a.apps_dir:
+            self.apps_dir = Path(self.a.apps_dir).expanduser()
+        elif before.get("apps_dir") and self.state != "fresh":
+            self.apps_dir = Path(before["apps_dir"])
+        elif not self.quiet:
             print("\n? Where should the app icons go?\n"
                   "   1. Applications ▸ MACalendar APPs (recommended)\n"
                   "   2. Your Desktop\n"
@@ -508,21 +638,13 @@ class Installer:
                 typed = _input("  Folder (it is created if missing): ").strip()
                 if typed:
                     self.apps_dir = Path(typed).expanduser()
-            return
-        if self.a.desktop_icons:
-            self.desktop_icons = self.a.desktop_icons == "yes"
-        elif "desktop_icons" in before and self.state != "fresh":
-            self.desktop_icons = bool(before["desktop_icons"])
-        else:
-            where = "the Start menu" if self.system == "Windows" else "the applications menu"
-            self.desktop_icons = self.ask(f"The apps go in {where}. Also put icons on your Desktop?", False)
 
     def apps(self, role: str, with_jude: bool) -> None:
         self.say("The apps")
         names = ["MACalendar Server"] if role == "helper" else \
             ["MACalendar Server", "MACalendar", "MACalendar HUD"] + (["Jude"] if with_jude else [])
         if self.system == "Darwin":
-            if not self.ours_or_ok():
+            if not self.build:
                 print("   Left the existing apps alone.")
                 return
             print(f"   into {self.apps_dir}")
@@ -578,8 +700,7 @@ class Installer:
                         "another folder. Replace them so they run from this one?", False)
 
     def autostart(self) -> None:
-        if self.a.no_autostart or not self.ask(
-                "Start MACalendar Server when you log in?", True):
+        if not self.login:
             return
         self.run([self.venv_python(), "-c",
                   "from assistant.host import autostart; print(autostart.enable())"],
@@ -589,7 +710,7 @@ class Installer:
         if self.a.no_launch:
             return
         self.say("Starting MACalendar Server (it sits in the menu bar / system tray)")
-        app = APPS_DIR / "MACalendar Server.app"
+        app = self.apps_dir / "MACalendar Server.app"
         if self.system == "Darwin" and app.exists() and not self.a.no_apps:
             self.run(["open", "-a", app], check=False)
         elif not self.a.dry_run:
@@ -600,16 +721,19 @@ class Installer:
                              stderr=subprocess.DEVNULL, **flags)
 
     def verify(self) -> bool:
-        """Does it work? One line per check, ✓ or ✗ with what to do. The
-        installer ends with this, and ``--verify`` runs only this — so a
-        person, or an AI agent driving the install, can tell done from broken."""
+        """Does it work? One line per check: ✓, ✗ with what to do, or – for a
+        part that is left out and not needed. The installer ends with this, and
+        ``--verify`` runs only this, so a person, or an AI agent driving the
+        install, can tell done from broken."""
         self.say("Checking that it works")
         if self.a.dry_run:
             print("   (dry run) the checks below would run against the installed copy")
             return True
+        again = "run the installer again: it puts back what is missing"
         py = self.venv_python()
         if not py.exists():
-            print(f"   ✗ no installed copy at {self.repo} — run the installer first")
+            self.failed = [("the program", "it is not installed: run the installer")]
+            print(f"   ✗ no installed copy at {self.repo}")
             return False
         r = subprocess.run([str(py), "-c", _VERIFY], cwd=str(self.repo),
                            capture_output=True, text=True,
@@ -619,14 +743,21 @@ class Installer:
             checks = json.loads(r.stdout.strip().splitlines()[-1])
         except (ValueError, IndexError):
             print("   ✗ the checks could not run:\n" + (r.stderr or r.stdout)[-2000:])
+            self.failed = [("the checks", again)]
             return False
-        for name, good, detail in checks:
-            print(f"   {'✓' if good else '✗'} {name}" + (f" — {detail}" if detail else ""))
-        good = all(c[1] for c in checks)
-        print("   All good." if good else
-              "   Something above needs fixing; run the installer again after, or "
-              "`install.py --verify` to re-check.")
-        return good
+        if len([c for c in checks if c[0] == "scanned pages"]):          # the hub, not a helper
+            gone = [f for d, _, files in self.PHOTO_DATA for f in files
+                    if not (_photo_folder() / d / f).exists()]
+            checks.append(["Photo Finder's files", None if gone else True,
+                           f"{len(gone)} missing, so photos are found by less. To get them, run the installer again" if gone else "", ""])
+        for name, good, detail, fix in checks:
+            if name == "the language model" and self.a.no_model and not good:
+                good, detail = None, "left out, as you asked (--no-model)"
+            print(f"   {'✓' if good else '–' if good is None else '✗'} {name}" + (f": {detail}" if detail else ""))
+            if good is not None and not good:
+                self.failed.append((name, fix or again))
+        print("   Something above needs fixing." if self.failed else "   All good.")
+        return not self.failed
 
     def remember(self) -> None:
         if self.a.dry_run:
@@ -638,29 +769,58 @@ class Installer:
             "apps_dir": str(self.apps_dir) if self.system == "Darwin" else "",
             "desktop_icons": self.desktop_icons}, indent=2))
 
-    def tidy_up(self) -> None:
-        """Offer to delete the installer file the person downloaded — it is
-        not needed again (updating runs the copy inside the install)."""
-        f = self.a.installer_file
-        if not f:
-            return
-        p = Path(f)
+    def may_delete_file(self) -> bool:
+        """Delete the installer the person downloaded, at the end? Asked only
+        of a file that is one: never a checkout's own copy."""
+        p = Path(self.a.installer_file)
         if not p.is_file() or not p.name.startswith("install-macalendar"):
-            return
-        if self.root in p.resolve().parents:
-            return                        # the checkout's own copy stays
-        if any((d / ".git").exists() for d in p.resolve().parents):
-            return                        # a file in ANY git checkout is source, not a download
-        updater = self.repo / "install" / "install.py"
-        self.say("Tidying up")
-        if self.ask(f"Delete the installer you downloaded ({p})? You won't need it — "
-                    f"to update later, run: python3 \"{updater}\"", True):
-            self.plan.append(f"delete {p}")
+            return False
+        if any((d / ".git").exists() or d == self.root for d in p.resolve().parents):
+            return False                  # a file in ANY git checkout is source, not a download
+        return self.ask(f"Delete the installer you downloaded ({p}) once everything works? "
+                        "You won't need it again.", True)
+
+    def tidy_up(self) -> None:
+        if self.a.installer_file and self.delete_file:
+            self.plan.append(f"delete {self.a.installer_file}")
             if not self.a.dry_run:
-                p.unlink()
-            print(f"   Deleted {p}.")
-        else:
-            print(f"   Kept {p}. You can delete it any time — it isn't needed again.")
+                Path(self.a.installer_file).unlink()
+            print(f"\n   Deleted {self.a.installer_file}.")
+
+    def take_off(self) -> None:
+        """Take MACalendar off this computer. It lists everything, stops the
+        server and turns off open at login; the DELETING is one line the person
+        pastes. An installer script never deletes an app (CLAUDE.md, no touch;
+        test_app_install_is_no_touch.py)."""
+        found = self.marker()
+        if not found:
+            raise SystemExit(f"✗ No MACalendar install in {self.root} (another folder? add --root FOLDER).")
+        parts = [p for p in (self.repo, self.jude, self.root / "install.json") if p.exists()]
+        if self.system == "Darwin":
+            apps = Path(found.get("apps_dir") or APPS_DIR)
+            parts += [p for n in ("MACalendar Server", "MACalendar", "MACalendar HUD", "Jude")
+                      if (p := apps / f"{n}.app").exists()]
+        elif self.system == "Linux":
+            parts += [p for d in (Path.home() / ".local/share/applications", linux_desktop())
+                      for n in desktop_entries(self.repo, self.venv_python(), "primary", False)
+                      if (p := d / n).exists() and f"Path={self.repo}\n" in p.read_text()]
+        print("This takes MACalendar off this computer:\n" + "\n".join(f"   {p}" for p in parts))
+        if self.system == "Windows":
+            print("   and the MACalendar shortcuts in the Start menu and on the Desktop")
+        print("Your own data (~/.assistant_tools: calendar, to-dos, vocabulary) stays. So do Ollama and uv.")
+        if not self.ask("Stop it now and turn off open at login?", bool(self.a.yes)):
+            print("Nothing was changed.")
+            return
+        stop_running_server(self.root)
+        if self.venv_python().exists():
+            self.run([self.venv_python(), "-c", "from assistant.host import autostart; autostart.disable()"],
+                     cwd=self.repo, check=False)
+        quote = (lambda p: f"'{p}'") if self.system == "Windows" else (lambda p: shlex.quote(str(p)))
+        rm = "Remove-Item -Recurse -Force " if self.system == "Windows" else "rm -rf "
+        print("\nStopped. Now paste this line to delete it:\n\n   " + rm
+              + (", " if self.system == "Windows" else " ").join(map(quote, parts)))
+        print("\nIts models are kept too. To delete them:  ollama rm " + " ".join(self.model_names())
+              + f"\nYour data as well, FOR GOOD, there is no copy:  {rm}{quote(Path.home() / '.assistant_tools')}")
 
     # -- the whole thing --------------------------------------------------------
 
@@ -668,43 +828,54 @@ class Installer:
         self.check_python()
         if self.a.verify:
             raise SystemExit(0 if self.verify() else 1)
-        print(f"MACalendar installer — {self.system}, into {self.root}")
+        if self.a.remove:
+            return self.take_off()
+        print(f"MACalendar installer: {self.system}, into {self.root}")
         self.state = self.existing()
         if self.state == "keep":
-            print("\n  Left as it is — nothing was changed.")
-            self.tidy_up()
+            print("\n  Left as it is: nothing was changed.")
             return
         self.code()
+        self.questions()
+        self.tools()
         self.packages()
         self.settings()
         self.device_name()
-        role = self.choose_role()
-        self.role(role)
-        with_jude = False
-        if role == "primary":
-            if self.a.jude:
-                with_jude = self.a.jude == "yes"
-            else:
-                with_jude = self.ask("Install Jude, the Judaic study assistant? "
-                                     "(optional; about 2.5 GB with its library)", False)
-            if with_jude:
-                self.jude_step()
+        hub = self.this_role == "primary"
+        self.role(self.this_role)
+        if self.a.hub and hub:
+            self.join_main_device()
+        if self.with_jude:
+            self.jude_step()
+        if hub:                       # a helper only lends its language model
+            self.speech()
         if not self.a.no_model:
             self.models()
-            self.photo_data()
-            self.scan_data()
+            if hub:
+                self.photo_data()
+                self.scan_data()
         if not self.a.no_apps:
-            self.choose_icons()
-            self.apps(role, with_jude)
+            self.apps(self.this_role, self.with_jude)
         self.autostart()
         self.remember()
         ok = self.verify()
         self.launch()
-        if ok:
-            self.tidy_up()
-        print(summary(self.root, role, self.system, launched=not self.a.no_launch))
         if not ok:
-            raise SystemExit(1)
+            raise SystemExit(unfinished(self.failed, self.repo))
+        self.tidy_up()
+        print(summary(self.root, self.this_role, self.system, launched=not self.a.no_launch,
+                      hub=self.a.hub or ""))
+
+
+def unfinished(failed: list, repo: Path) -> str:
+    name, fix = failed[0]
+    return (f"\n✗ Not finished: {name}" + (f" (and {len(failed) - 1} more, above)" if failed[1:] else "")
+            + f".\n  Do this: {fix}.\n  Then check again: python3 \"{repo / 'install' / 'install.py'}\" --verify")
+
+
+def _photo_folder() -> Path:
+    return Path(os.environ.get("MACALENDAR_PHOTO_MODELS")
+                or Path.home() / ".assistant_tools" / "photo_models")
 
 
 # -- per-platform pieces (pure, so they are tested) ------------------------------
@@ -779,39 +950,43 @@ def shortcut_ps(name: str, target: str, args: str, repo: Path, folder: str = STA
             f"$s.WorkingDirectory='{esc(repo)}'; $s.Save()")
 
 
-def summary(root: Path, role: str, system: str, launched: bool = True) -> str:
+def summary(root: Path, role: str, system: str, launched: bool = True, hub: str = "") -> str:
     where = {"Darwin": "the menu bar", "Windows": "the system tray (by the clock)"}.get(
         system, "the system tray")
     lines = ["", "✓ Installed.", f"  Everything is in {root}.",
              f"  MACalendar Server now runs in {where}." if launched else
              f"  Start MACalendar Server; it will sit in {where}."]
-    if role == "primary":
+    if hub:
+        lines += [f"  It shows the calendar of your main device, {hub}. Phones are paired there."]
+    elif role == "primary":
         lines += ["  Next: in its menu choose “Pair a phone or tablet…” and point your",
-                  "  iPhone's Camera at the code. (The first time, the iPhone app is",
-                  "  installed from Xcode — see “iPhone & iPad App” in the README; after",
-                  "  that, Update everything reinstalls it — INSTALL.md ▸ Updating every device.)",
-                  "  Away from home, install Tailscale on both with the same account."]
+                  "  iPhone's Camera at the code. (The iPhone app itself: INSTALL.md, iPhone and iPad.)",
+                  "  If the phone can't reach it on your Wi-Fi, allow port 8080 in this computer's",
+                  "  firewall. Away from home, install Tailscale on both with the same account."]
     else:
-        lines += ["  Next: in its menu choose “Helper code & log…”, then on your primary:",
+        lines += ["  Next: in its menu choose “Helper code & log…”, then on your main device:",
                   "  MACalendar Server ▸ Servers & logs ▸ Add a helper, and type the code."]
     updater = root / "MACalendar" / "install" / "install.py"
-    lines.append(f"  To update later: python3 \"{updater}\" (or run the installer again;")
-    lines.append("  from the hub, Update everything updates every device at once).")
+    lines.append(f"  To update later: python3 \"{updater}\"   (to remove it, add --remove)")
     return "\n".join(lines)
 
 
 #: Run by the INSTALLED copy's Python (it has the packages). Prints one JSON
-#: line: [[check, ok, detail], …]. Never writes: the brain is built with its
+#: line: [[check, ok, detail, what to do], …], ok None for a part that is left
+#: out and not needed. EVERY model or data file the installer downloads has a
+#: check here (test_every_download_is_installed_and_checked). Never writes: the brain is built with its
 #: warm-up and network announcement off, and only /health is asked.
 _VERIFY = r"""
 import json, os, socket
 res = []
 def check(name, fn):
+    fix = ""
     try:
-        good, detail = fn()
+        good, detail, *more = fn()
+        fix = more[0] if more else ""
     except Exception as e:
         good, detail = False, f"{type(e).__name__}: {e}"
-    res.append([name, bool(good), detail])
+    res.append([name, good, detail, fix])
 
 def qt():
     import PyQt6.QtWidgets
@@ -826,7 +1001,7 @@ def brain():
     return code == 200, "" if code == 200 else f"/health answered {code}"
 def role():
     from assistant.host import role as r
-    return True, r.get()
+    return True, {"primary": "a computer with a calendar", "helper": "a model helper"}[r.get()]
 def engine_models():
     # A shipped model that does not load is not an error to the engine: it
     # falls back to its rules without a word. So it is checked here, where an
@@ -840,8 +1015,7 @@ def engine_models():
         broken.append("kind router")
     if broken:
         return False, ("these do not load: " + ", ".join(broken)
-                       + " — run: uv sync --frozen --inexact --extra nlp "
-                       "(or ./.venv/bin/python -m pip install -e .)")
+                       + ". Run: uv sync --frozen --inexact --extra nlp")
     return True, ""
 def model():
     import urllib.request
@@ -851,24 +1025,73 @@ def model():
         with urllib.request.urlopen("http://127.0.0.1:11434/api/tags", timeout=3) as f:
             have = {m["name"] for m in json.loads(f.read()).get("models", [])}
     except OSError:
-        return False, "Ollama isn't running — MACalendar Server starts it"
+        return False, "Ollama isn't running", "open MACalendar Server, which starts it"
     ok = want in have or f"{want}:latest" in have
-    return ok, want if ok else f"{want} not downloaded — run: ollama pull {want}"
+    return ok, want if ok else f"{want} is not downloaded", f"run: ollama pull {want}"
+def speech():
+    from assistant.config import load_config
+    from assistant.stt import speech_model
+    try:
+        return True, speech_model(load_config())
+    except Exception:
+        return False, "the speech model is not downloaded"
+def joined():
+    import socket
+    from assistant.config import load_config
+    from assistant.db import get_db
+    from assistant.sync.replica import Replica, http_transport
+    c = load_config().sync
+    if not c.hub:
+        return True, "this is it"
+    if Replica(get_db().path, socket.gethostname(), http_transport(c.hub, c.api_key)).cursor() is None:
+        return (False, f"nothing was copied from {c.hub} yet",
+                "in the MACalendar folder run: .venv/bin/python -m assistant.sync reconcile   "
+                "(it shows both calendars; add --apply to join them)")
+    return True, c.hub
+def scans():
+    from assistant.features.translate import ocr
+    lost = ocr.missing(tuple(ocr.FILES))
+    return (None if lost else True), lost
 
 check("windows (Qt)", qt)
-check("language model (spaCy)", nlp)
+check("sentences (spaCy)", nlp)
 check("the brain starts", brain)
 check("the engine's models", engine_models)
 def photos():
     import PIL
-    from assistant.photos import gazetteer
-    return True, f"Pillow {PIL.__version__}" + ("" if gazetteer.available()
-                                                else "; place names not downloaded")
-check("photo reading (Photo Finder)", photos)
+    return True, f"Pillow {PIL.__version__}"
+check("photo reading", photos)
 check("this computer's role", role)
-check("the assistant's model", model)
+check("the language model", model)
+if role()[1] != "a model helper":                # a helper hears and reads nothing itself
+    check("the main device", joined)
+    check("speech", speech)
+    check("scanned pages", scans)
 print(json.dumps(res))
 """
+
+
+def main_device_nearby() -> str:
+    """The address of a main device that announces itself on this network, ""
+    for none: one question to Bonjour (assistant/pairing/discovery.py answers).
+    A computer that only keeps a copy answers too, and says whose."""
+    import re
+    import socket
+    import urllib.request
+    ask = (b"\0\1\0\0\0\1\0\0\0\0\0\0" + b"\x0b_macalendar\x04_tcp\x05local\0" + b"\0\x0c\0\1")
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.settimeout(2)
+            s.sendto(ask, ("224.0.0.251", 5353))
+            while True:
+                for url in re.findall(rb"http://[0-9.]+:[0-9]+", s.recvfrom(9000)[0]):
+                    try:
+                        with urllib.request.urlopen(url.decode() + "/sync/status", timeout=2) as f:
+                            return json.loads(f.read()).get("hub") or url.decode()
+                    except (OSError, ValueError):
+                        continue            # an address that does not reach it from here
+    except OSError:                         # nobody answered, or no network
+        return ""
 
 
 def stop_running_server(root: Path | str = "", name: str = INSTANCE) -> bool:
@@ -949,20 +1172,24 @@ def parse(argv=None):
     p.add_argument("--root", default=os.environ.get("MACALENDAR_HOME")
                    or str(Path.home() / "MACalendar"),
                    help="the one folder everything goes in (default ~/MACalendar)")
-    p.add_argument("--role", choices=("primary", "helper"))
+    p.add_argument("--role", choices=("primary", "helper"),
+                   help="primary: your main device, or with --hub one that joins it; "
+                        "helper: it only lends its model")
+    p.add_argument("--hub", metavar="ADDRESS", help="join this main device instead of being one")
     p.add_argument("--jude", choices=("yes", "no"))
     p.add_argument("--yes", action="store_true", help="take every default, ask nothing")
     p.add_argument("--dry-run", action="store_true", help="print the steps, change nothing")
     p.add_argument("--device-name", help="this computer's name as the phone shows it "
                    "(default: its own name; also MACALENDAR_DEVICE_NAME)")
-    p.add_argument("--no-model", action="store_true")
-    p.add_argument("--no-uv", action="store_true",
-                   help="install the packages with pip even when uv is here")
+    p.add_argument("--no-model", action="store_true",
+                   help="leave out Ollama, the language model, photo and scan files")
     p.add_argument("--no-apps", action="store_true")
     p.add_argument("--no-autostart", action="store_true")
     p.add_argument("--no-launch", action="store_true")
     p.add_argument("--verify", action="store_true",
                    help="only check that an existing install works (exit 1 if not)")
+    p.add_argument("--remove", action="store_true",
+                   help="stop MACalendar, turn off open at login and show the line that deletes it")
     p.add_argument("--branch", help="update to this branch (default: the repository's own, main)")
     p.add_argument("--existing", choices=("update", "reinstall", "keep"),
                    help="when MACalendar is already installed: update it (default), delete "
