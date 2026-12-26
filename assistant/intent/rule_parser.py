@@ -1339,6 +1339,10 @@ _QUALIFIER_GAP = re.compile(r"^[\s,]*(?:in|of)\s+(?:the\s+)?$", re.IGNORECASE)
 _QUALIFIER_LEAD = re.compile(r"^(?:in|of)\s+(?:the\s+)?\w", re.IGNORECASE)
 
 
+_SERIES_BOUND = re.compile(r"\b(?:starting|beginning|until|till?|through)\b", re.I)
+_SERIES_START = re.compile(r"\b(?:starting|beginning)\s+(.+?)(?=\s+(?:until|till?|through|at)\b|$)", re.I)
+
+
 def _extract_temporal(span_text: str, today: datetime.date,
                       _bound_pass: bool = False) -> dict:
     """Extract date/time information from a span of text.
@@ -3498,18 +3502,26 @@ def _fill_slots(span, action_name: str, temporal: dict) -> dict:
                 slots["recur_until"] = temporal["recur_until"]
         if temporal.get("date"):
             slots["date"] = temporal["date"]
-        if action_name == "create_event" and _rec and _rec.days and slots.get("date"):
-            # "every tuesday and thursday": the recogniser reads ONE of the
-            # listed weekdays (the last) as the date, which started the series
-            # on Thursday and skipped the Tuesday before it. When the date it
-            # read is just one of the series' own days, the series starts on
-            # the SOONEST named day (the project's rule) instead.
+        if _rec and _rec.cadence == "weekly" and slots.get("date"):
+            # The series starts on the SOONEST day it names (the project's rule),
+            # counted from the start it states, else from today. "every tuesday and
+            # thursday" skipped its first tuesday; "every sunday starting in january"
+            # began on friday the 1st and every friday after (2026-12-26).
+            # A day named after "starting" or "until" is not one the series lands on.
+            cut = _SERIES_BOUND.search(span.text)
+            head = span.text[:cut.start()] if cut else span.text
+            own = _recur.detect(head) if cut else _rec
+            if not own:                     # "starting monday, yoga every week"
+                own, head = _rec, span.text
+            begin = _SERIES_START.search(span.text)
+            stated = begin and _extract_temporal(begin.group(1), _clock.today()).get("date")
             try:
-                read = datetime.date.fromisoformat(slots["date"])
-                names = ("monday", "tuesday", "wednesday", "thursday",
-                         "friday", "saturday", "sunday")
-                if names[read.weekday()] in _rec.days:
-                    slots["date"] = _rec.start_date(_clock.today()).isoformat()
+                first = stated or (slots["date"] if begin or not cut else _extract_temporal(head, _clock.today()).get("date"))
+                read = datetime.date.fromisoformat(first) if first else _clock.today()
+                near = not stated and (read - _clock.today()).days < 7
+                if near and _recur._FULL[read.weekday()] in own.days:
+                    read = _clock.today()
+                slots["date"] = own.start_date(read).isoformat()
             except ValueError:
                 logger.debug("could not parse the date", exc_info=True)
         if temporal.get("start_time"):

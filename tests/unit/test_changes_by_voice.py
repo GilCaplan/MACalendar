@@ -584,3 +584,19 @@ def test_nobody_elses_event_is_changed(say, fresh_calendar):
     assert _at(fresh_calendar, "lunch") == [("2026-12-27", "12:00", "13:00")] and _at(fresh_calendar, "violin") == [("2026-12-27", "18:00", "19:00")]
     assert "one event at a time" in say("push everything on sunday back by an hour")
     assert "it stays on your calendar" in say("I can't make it to lunch on sunday") and _at(fresh_calendar, "lunch")
+
+
+@pytest.mark.parametrize("said, first", [
+    ("yoga every sunday and tuesday at 4 starting in january", "2027-01-03"),     # began this week
+    ("yoga every sunday at 4 until friday march 5th", "2026-12-27"),              # began on friday, and on every friday after
+    ("yoga weekly at 4 starting in five days", "2026-12-30"),
+    ("yoga every monday at 4 starting today", "2026-12-28"),
+    ("yoga every tuesday and thursday at 4", "2026-12-29")])
+def test_a_weekly_series_starts_on_a_day_it_names(say, fresh_calendar, said, first):
+    say(said)
+    assert _at(fresh_calendar, "yoga")[0] == (first, "16:00", "17:00")
+
+
+def test_one_to_do_at_a_time_and_no_counting_back(say):
+    assert "one to-do at a time" in say("move all of today's tasks to tomorrow")
+    assert "count back from an event" in say("remind me 10 minutes before piano")
