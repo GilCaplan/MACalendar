@@ -265,3 +265,30 @@ def test_two_new_names(say, fresh_calendar):
     say("add yoga on monday at 6pm")
     say("rename eye test to eye exam and rename yoga to pilates")
     assert {e["title"] for e in fresh_calendar.search_events("e")} >= {"eye exam"} and fresh_calendar.search_events("pilates")
+
+
+def test_the_one_on_that_day_and_not_the_last_touched(say, fresh_calendar):
+    say("add gym on monday at 7am")
+    say("add gym on wednesday at 7am")
+    say("cancel the monday one")
+    assert [e["date"] for e in fresh_calendar.search_events("gym")] == ["2026-12-30"]
+
+
+def test_a_day_an_hour_and_a_place_after_a_booking(say, fresh_calendar):
+    say("add lunch on monday at 1pm")
+    say("actually tuesday")
+    say("at 2")
+    say("at Cafe Birch")
+    lunch, = fresh_calendar.search_events("lunch")
+    assert (lunch["date"], lunch["start_time"], lunch["location"]) == ("2026-12-29", "14:00", "Cafe Birch")
+
+
+def test_a_name_that_is_not_there_is_said(say, fresh_calendar):
+    say("add yoga on monday at 6pm")
+    assert "gym" in say("cancel yoga and gym")
+
+
+def test_a_can_with_more_after_it_stays():
+    from assistant.engine.ingest.repair import repair_command_frames
+    said = "buy a can of paint and return the ladder"
+    assert repair_command_frames(said) == said

@@ -742,6 +742,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"remind\s+me\s+(?:about|of)\s+(?:the|my|our)\s+(?!.*(?:\bat\s+\d|day\b|tomorrow|tonight))\S+(?:\s+\S+){0,3}?\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
+    (r"(?:add|set|put|make)\s+(?:me\s+)?(?:an?|the)\s+(?:reminder|alert)\s+(?:for\s+)?(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before(?:hand)?\s*[.!]?\s*$", "I can't set an event's reminder by voice. Open the event to set it"),
     (r"(?:set|change|make|move|put)\s+(?:the|my)\s+\S.*?\s+(?:reminder|alert)\s+(?:to|for|at)\s+(?:an?|one|two|three|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\b", "I can't set an event's reminder by voice. Open the event to set it"),
     (r"(?:add|attach|put)\s+(?:an?|the|this)\s+(?:link|attachment|file|photo|picture|document|location|address)\s+(?:to|on)\s+(?:the|my)\s+(?!.*\b(?:list|to-?\s?dos?|tasks?)\b)\S", "I can't add that by voice. Open the event to add it"),
     (r"set\s+(?:me\s+)?(?:an?|the|my)\s+alarm\s+(?:for|at)\s+(?:\d|noon|midnight|half|quarter)", "I can't set an alarm. Say \"remind me at\", the hour and what for"),

@@ -23,8 +23,12 @@ _DUE = re.compile(rf"{_OPENER}(?:it'?s|it\s+is|that'?s)\s+due\s+(?P<when>\S.*)$"
 _PLACE = re.compile(rf"{_OPENER}(?:set|change|make)\s+(?:the\s+|its\s+)(?:location|place|address)\s+(?:to\s+|is\s+)?(?!of\b)(?P<where>\S.*)$", re.I)
 _DAY = r"(?:today|tomorrow|(?:(?:next|this)\s+)?(?:sun|mon|tues|wednes|thurs|fri|satur)day)"
 #: "sorry, I meant 4", "not tuesday, wednesday": the change, with no verb in it
-_MEANT = re.compile(rf"{_OPENER}(?:i\s+meant\s+(?:to\s+say\s+)?|not\s+(?:on\s+|at\s+)?(?:{_DAY}|{_CLOCK})[\s,]+(?:but\s+)?|(?<=no\s)|(?<=no,\s))(?:on\s+|at\s+)?(?P<to>{_DAY}|{_CLOCK})[\s.!]*$", re.I)
+_MEANT = re.compile(rf"{_OPENER}(?:i\s+meant\s+(?:to\s+say\s+)?|not\s+(?:on\s+|at\s+)?(?:{_DAY}|{_CLOCK})[\s,]+(?:but\s+)?|(?<=no\s)|(?<=no,\s)|(?<=actually\s)|(?<=actually,\s)|(?=at\s))(?:on\s+|at\s+)?(?P<to>{_DAY}|{_CLOCK})[\s.!]*$", re.I)
 _IS_AT = re.compile(rf"{_OPENER}(?:it'?s|it\s+is)\s+(?:at|in)\s+(?P<where>\S.*)$", re.I)
+#: "at Cafe Birch", said on its own after a booking
+_AT = re.compile(rf"^\s*(?:(?:and|oh|sorry)[\s,]+)*(?:at|in)\s+(?P<where>(?!{_CLOCK}\b|(?:the|an?|about)\s+(?:morning|afternoon|evening|end|hour|minute|week|month|day)|half|quarter)[a-z][\w'&.-]*(?:\s+[\w'&.-]+){{0,4}}?)[\s.!]*$", re.I)
+#: "cancel the monday one", of several just added
+_DAY_ONE = re.compile(rf"{_OPENER}(?P<verb>delete|cancel|remove|move|push|reschedule)\s+the\s+(?P<day>{_DAY})(?:'s)?\s+one(?P<rest>\s+to\s+\S[^,;]*)?[\s.!]*$", re.I)
 #: what a change can be about; "make it blue" is none of them
 _KNOWN = re.compile(rf"\d|\b(?:{_DAY}|an?|half|hours?|minutes?|noon|midnight|morning|evening|week|month|priority|due|done|end|start|to|by)\b", re.I)
 _REPEATS = re.compile(r"\b(?:every|each|repeat\w*|recurring|daily|weekly|monthly|yearly|all[- ]day)\b", re.I)
@@ -77,6 +81,10 @@ def _read(ctx, text: str) -> tuple[str, tuple] | None:
     if kind == "todo" and _ADDS.match(ctx.said) and (m := _MORE.match(text)) and not _AWKWARD.search(m["what"]):
         where = re.search(r"\s+to\s+(?:my|the)\s+[\w\s-]*list$", ctx.said, re.I)
         return f"add {m['what']}{where[0] if where else ' to my list'}", ()
+    if kind == "event" and (m := _DAY_ONE.match(text)):
+        return f"{m['verb']} {title} on {m['day']}{m['rest'] or ''}", ()       # another of that name: not the one last touched
+    if kind == "event" and (m := re.match(r"^\s*(?:and\s+)?what\s+time\s+(?P<be>does|is)\s+(?:it|that)(?P<what>\s+(?:start|end|finish|begin|over))?[\s?.!]*$", text, re.I)):
+        return f"what time {m['be']} {title}{m['what'] or ''}", ((kind, row_id),)
     if kind == "event" and (m := _AGAIN.match(text)):
         said = _once_more(row_id, title, m["day"], m["at"])
         return (said, ()) if said else None
@@ -120,9 +128,12 @@ def _two_of_them(text: str) -> str:
         """The titles it names: itself, or the one it is part of ("piano" for Piano lesson)."""
         whole = {t for t in events | todos if t == _plain(n)}
         return whole or {t for t in events | todos if len(n) > 2 and says(_plain(n), t)}
-    if len(names) < 2 or named(m["names"]) or not all(len(named(n)) == 1 for n in names):
-        return text
     lead, tail = m["lead"].strip(), m["tail"] or ""
+    known = [len(named(n)) == 1 for n in names]
+    # one of them on the calendar and the other nowhere: both asked for, so the other is said not to be found
+    some = any(known) and re.search(r"(?:delete|cancel|remove)$", lead, re.I) and all(k or len(n.split()) == 1 and not named(n) for k, n in zip(known, names))
+    if len(names) < 2 or named(m["names"]) or not (all(known) or some):
+        return text
     drops = re.search(r"(?:delete|cancel|remove)$", lead, re.I) and not tail
     # said the way each list's own reader finds a name best
     return " and ".join(f"{lead} the {n}{tail}" if named(n) <= events else f"{lead} {n}{' from my list' if drops else tail}" for n in names)
@@ -178,6 +189,8 @@ def _reworded(text: str, kind: str, title: str) -> str | None:
         if kind != "event":
             return None
         return f"move {title} to {m['where']}" if re.fullmatch(_CLOCK, m["where"].strip(" .!"), re.I) else f"set the location of {title} to {m['where']}"
+    if kind == "event" and (m := _AT.match(text)):
+        return f"set the location of {title} to {m['where']}"
     if m := _ASKS.match(text):
         return f"{m['head']}{m['be'] or ''} {title}" if kind == "event" else None
     if m := _CALL.match(text):
