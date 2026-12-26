@@ -449,6 +449,10 @@ INTENT_MAP: dict[tuple[str, str | None], str] = {
     ("confirm", None): "create_todo",       # 0 / 0 / 48
     ("mail", None): "create_todo",          # 0 / 0 / 35
     ("sign", None): "create_todo",          # 0 / 0 / 25
+    # chores nobody had a word for, so the model read them, and put "reply to noa
+    # by tomorrow" in the calendar at 9 (everyday sentences, 2026-12-26)
+    **{(verb, None): "create_todo" for verb in
+       "register apply enroll enrol reply donate sell install replace ask tell tidy collect upload research hand".split()},
     ("tick", None): "complete_todo",        # 0 / 0 / 13   "tick X off my list"
     # deletes — qualified like delete/remove/clear; rid splits 15/14 by domain
     ("erase", "calendar"): "delete_event",  # 19 / 0 / 0   "erase the haircut i have scheduled"
@@ -2429,6 +2433,10 @@ _SETS_AN_EDGE = re.compile(r"\b(?:make|have|let)\s+(?:the|my|our)\s+(?P<target>\
 _SETS_THE_PLACE = re.compile(r"\b(?:set|change|update)\s+the\s+(?:location|place|address)\s+(?:of|for)\s+(?:the\s+|my\s+|our\s+)?(?P<target>\S.*?)\s+to\s+(?P<place>\S.*?)\s*[.!?]?$", re.I)
 
 
+#: "replace piano with physio" is a change and "ask what I have tomorrow" a question, neither a chore
+_SWAPS_OR_ASKS = re.compile(r"\bhand\s+in\s+hand\b|\breplace\b.*\bwith\b|\b(?:ask|tell)\s+(?:me|you|us|yourself|what|when|where|which|who|how|if|whether)\b")
+
+
 def _route_intent(span, current_view: str) -> tuple[str | None, str, bool, bool]:
     """Route a span to an (action_name, domain, domain_inferred, domain_material) tuple.
 
@@ -2504,6 +2512,8 @@ def _route_intent(span, current_view: str) -> tuple[str | None, str, bool, bool]
         # — which is the drift this whole feature exists to stop.
         if lemma in _extend_verbs() and lemma not in _EXTEND_VERBS:
             return "update_event", False
+        if lemma in ("replace", "ask", "tell", "hand") and _SWAPS_OR_ASKS.search(span_text):
+            return None, False
         domain_specific = INTENT_MAP.get((lemma, domain))
         if domain_specific:
             return domain_specific, True
@@ -2856,7 +2866,9 @@ _FRAME_LEAD = re.compile(
     r"(?:to|about|of|for|that)|"
     r"set\s+(?:an?\s+)?(?:reminder|alert)\s+(?:to|about|of|for|that)|"
     r"remind\s+me\s+(?:to|about|of|when|that)|remember\s+me\s+to|remind\s+me|remind|"
-    r"set|create|make|add|book(?!\s+(?:fair|club|group|launch|signing|swap)\b)|schedule|put|arrange|organise|organize|"
+    r"set|create|make|add|book(?!\s+(?:fair|club|group|launch|signing|swap)\b)|schedule|put|arrange|"
+    # "organize the closet" is the chore itself, "organize a party" books one
+    r"organi[sz]e(?!\s+(?:the|my|our)\s+(?!(?:\S+\s+){0,2}(?:party|meeting|dinner|lunch|trip|event|call|session|workshop|visit)\b))|"
     r"start|get|have)\b\s*)?"
     r"(?:\s*(?:up|an|a|the|my|me|for me|for us)\b\s*)*"
     # "create an EVENT FOR staff meeting", "book an APPOINTMENT FOR flu shot":

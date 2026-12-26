@@ -124,7 +124,9 @@ _CHORE_VERB = (
     r"^(?:file|wash|fold|print|clean|organi[sz]e|pack|water|vacuum|hoover|"
     r"restock|refill|renew|mail|post|submit|charge|feed|sweep|mow|iron|dust|"
     r"declutter|tidy|empty|defrost|sort out|drop off|take out|back up|"
-    r"wrap|donate|recycle|shred|scan|photocopy)\b"
+    r"wrap|donate|recycle|shred|scan|photocopy|register\s+(?:for|to)|apply\s+(?:for|to)|enroll?\s+in|"
+    r"reply\s+to|hand\s+in(?!\s+hand)|look\s+into|sell|install|replace(?!.*\bwith\b)|collect|upload|"
+    r"(?:ask|tell)\s+(?!me\b|you\b|us\b)\S+(?:\s+\S+)?\s+(?:to|about|for|if|whether|that))\b"
 )
 
 _TASK_RE = re.compile(
