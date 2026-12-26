@@ -223,6 +223,8 @@ def festival_tick() -> None:
     from PyQt6.QtWidgets import QApplication
     if QApplication.activeWindow() is None:          # nobody would see it: it waits for them
         return
+    if not _jewish_calendar():
+        return
     out = shabbat_ends()
     if _stage is None:
         _ask("festival", wait=True, **({"out": out.timestamp()} if out else {}))
@@ -238,6 +240,14 @@ def festival_tick() -> None:
         kept = {}
     if kept.get("greeted") != today and _stage.greet(["fireworks"], words.NEW_WEEK):
         _keep({**kept, "greeted": today})
+
+
+def _jewish_calendar() -> bool:
+    """Settings ▸ Hebrew Calendar ▸ "Jewish calendar": off, no festival greets (Gil, 2026-12-26)."""
+    from assistant import observance
+    from assistant.config import load_config
+    hc = load_config().hebrew_calendar
+    return hc.show_holidays or hc.display_mode != "english" or observance.is_enabled()
 
 
 def shabbat_ends() -> datetime.datetime | None:

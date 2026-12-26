@@ -136,6 +136,10 @@ def test_saturday_night_says_shavua_tov_once(window, monkeypatch, tmp_path):
     magic_words.festival_tick()
     assert stage.now is None                                  # still Shabbat
     at[0] = out + dt.timedelta(minutes=1)
+    with monkeypatch.context() as m:
+        m.setattr(magic_words, "_jewish_calendar", lambda: False)
+        magic_words.festival_tick()
+    assert stage.now is None                                  # the Jewish calendar is switched off
     magic_words.festival_tick()
     show = stage.now
     assert show.text == "Shavua Tov!"

@@ -1905,7 +1905,7 @@ from Apple's animal body-pose detector. **The Jewish festivals set** (DEVQA
 Q76): sukkah, lulav (shaken), etrog; shofar, apple and honey; menorah,
 dreidel (spinning נ ג ה ש); Purim mask, grogger, hamantasch; matzah; Shabbat
 candles, challah; a Torah (danced) — one switch, words only in season if
-wished, a once-a-day festival greeting with its caption, **"Shavua Tov!" over
+wished, a once-a-day festival greeting with its caption (none while Settings ▸ "Jewish calendar" is off), **"Shavua Tov!" over
 fireworks on Saturday night** from the minute Shabbat is out where you are (phone,
 Mac and PC; once, when the app is in front; not when a yom tov begins), a small festive
 figure by the calendar's title, and a festival app icon (`EggFestivals`,
