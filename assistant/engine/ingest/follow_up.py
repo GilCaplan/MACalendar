@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from assistant.intent.amounts import AMOUNT
 from assistant.intent.context import ContextMemory
 
 FRESH_S = 600
@@ -39,8 +40,10 @@ _AWKWARD = re.compile(r"[,;:?\d]|\b(?:and|then|to|at|on|by|from|before|after|eve
 _ASKS = re.compile(rf"{_OPENER}(?P<head>when|where|how\s+long|who(?:\s+is|'s)\s+(?:coming\s+to|at|in))(?P<be>\s+(?:is|was)|'s)?\s+(?:it|that)\s*[?.!]*$", re.I)
 _CALL = re.compile(rf"{_OPENER}call\s+(?:it|that)\s+(?!off\b|a\s+day)(?P<new>\S.*)$", re.I)
 _ALL = re.compile(rf"{_OPENER}(?P<verb>[a-z]+(?:\s+off)?)\s+(?:them|those|both|(?:both|all|the\s+two)\s+of\s+(?:them|those)|them\s+(?:both|all))\b(?P<rest>.*)$", re.I)
-_AGAIN = re.compile(r"^\s*(?:(?:and|also|then|ok(?:ay)?)[\s,]+)*(?:(?:add|book|put|schedule|do|make)\s+)?(?:(?:it(?=\s+again)|the\s+same(?:\s+(?:thing|event|one))?|another(?:\s+one)?|one\s+more)(?:\s+again)?|again|(?:at\s+)?(?:the\s+)?same\s+time|(?<=and\s))"
+_AGAIN = re.compile(r"^\s*(?:(?:and|also|then|ok(?:ay)?)[\s,]+)*(?:(?:add|book|put|schedule|do|make)\s+)?(?:(?:it(?=\s+again)|(?:the\s+)?same(?!\s+time\b)(?:\s+(?:thing|event|one))?|another(?:\s+one)?|one\s+more)(?:\s+again)?|again|(?:at\s+)?(?:the\s+)?same\s+time|(?<=and\s))"
                     rf"\s*(?:on\s+|for\s+)?(?P<day>{_DAY}|next\s+week)(?:\s+at\s+(?P<at>{_CLOCK}))?[\s.!]*$", re.I)
+_WITH_THEM = re.compile(r"^\s*(?:(?:and|oh|also)[\s,]+)*with\s+(?P<who>(?!(?:it|that|them|the|a|an)\b)[a-z][\w'-]*(?:\s+and\s+[a-z][\w'-]*)?)(?:\s+(?:too|as\s+well|also))?[\s.!]*$", re.I)
+_FOR_LONG = re.compile(rf"^\s*(?:(?:and|oh|actually)[\s,]+)*for\s+(?P<long>{AMOUNT})[\s.!]*$", re.I)
 _AND_DAY = re.compile(rf"^\s*(?:and|and\s+what\s+about|how\s+about)\s+(?:on\s+|for\s+)?(?P<day>{_DAY}|next\s+week)[\s?.!]*$", re.I)
 _QUESTION = re.compile(r"^\s*(?:what|when|where|who|how|which|am\s+i|do\s+i|is|are|show|list)\b", re.I)
 _ADDS = re.compile(r"^\s*(?:add|buy|get|put)\b", re.I)
@@ -85,6 +88,10 @@ def _read(ctx, text: str) -> tuple[str, tuple] | None:
         return f"{m['verb']} {title} on {m['day']}{m['rest'] or ''}", ()       # another of that name: not the one last touched
     if kind == "event" and (m := re.match(r"^\s*(?:and\s+)?what\s+time\s+(?!is\s+it[\s?.!]*$)(?P<be>does|is)\s+(?:it|that)(?P<what>\s+(?:start|end|finish|begin|over))?[\s?.!]*$", text, re.I)):
         return f"what time {m['be']} {title}{m['what'] or ''}", ((kind, row_id),)
+    if kind == "event" and (m := _WITH_THEM.match(text)):       # refused, with why; "with ruth too" made a to-do "Meeting with Ruth"
+        return f"add {m['who']} to {title}", ((kind, row_id),)
+    if kind == "event" and (m := _FOR_LONG.match(text)):
+        return f"make {title} {m['long']} long", ((kind, row_id),)
     if kind == "event" and (m := _AGAIN.match(text)):
         said = _once_more(row_id, title, m["day"], m["at"])
         return (said, ()) if said else None

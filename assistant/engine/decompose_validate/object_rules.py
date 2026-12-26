@@ -741,6 +741,7 @@ _CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I) if p else COUNTS_BACK, why) f
     (r"remind\s+me\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s+\S+(?:\s+\S+){0,3}\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"if\s+(?!possible|you\s+can|you\s+could|that)\S.*?\b(?:add|book|schedule|create)\s+\S", "I can't wait for an \"if\". Say it when you know"),
+    (r"(?:add|put|bring|book)\s+(?:it|that|them|this)\s+back(?:\s+(?:in|on|again)\b.*)?\s*[.!]?\s*$", "I can't undo by voice. Use Revert on that command"),
     (None, "I can't count back from an event yet. Say the day and hour to remind you"),
     (r"remind\s+me\s+(?:about|of)\s+(?:the|my|our)\s+(?!.*(?:\bat\s+\d|day\b|tomorrow|tonight))\S+(?:\s+\S+){0,3}?\s+(?:an?|one|two|three|five|ten|fifteen|twenty|thirty|half\s+an|\d+)\s+(?:minutes?|mins?|hours?|days?)\s+before\s*[.!]?\s*$",
      "I can't count back from an event yet. Say the day and hour to remind you"),
