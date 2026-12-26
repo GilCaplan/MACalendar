@@ -48,14 +48,14 @@ def step(base_url: str, *, seen=None, now: float | None = None, keep_ready: bool
         r = placement.decide(w.command, base_url, seen=w)
         if r.plan and r.where != "none" and not r.plan.evict:
             _tried["at"] = now
-            _load(w.command, base_url)
-            did.append(f"loaded {w.command}: {r.why}")
+            if _load(w.command, base_url) is not False:
+                did.append(f"loaded {w.command}: {r.why}")
     for line in did:
         logger.info("gpu keeper: %s", line)
     return did
 
 
-def _load(model: str, base_url: str) -> None:
+def _load(model: str, base_url: str) -> bool:
     """An empty prompt loads a model and generates nothing. The room is looked at
     again when its turn comes: the card looks free while another model is still
     loading, and the chat's was let go the moment it had loaded (2026-12-26)."""
@@ -63,8 +63,10 @@ def _load(model: str, base_url: str) -> None:
     try:
         with model_protocol.at_priority(model_protocol.BACKGROUND), placement.only_if_free():
             model_protocol.route_post("/api/generate", {"model": model, "prompt": "", "stream": False}, 120, base_url)
+        return True
     except Exception as e:  # noqa: BLE001 - tried again later
         logger.info("gpu keeper: %s not loaded: %s", model, e)
+        return False
 
 
 def start() -> None:
