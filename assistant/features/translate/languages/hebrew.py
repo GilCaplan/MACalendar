@@ -25,6 +25,10 @@ LANGUAGE = Language(
            ("kg", 'ק"ג'), ("miles?|mi", "מייל"), ("feet|foot", "רגל"), ("inch(?:es)?", "אינץ'"), ("yards?", "יארד"),
            ("BCE?", 'לפנה"ס')),
     length=0.8,
+    # a final letter ends a word, so whole words on both sides of one lost the space between
+    # them ("אחרוןשיטת"). A shorter side, or an ending ("חוףיות"), is
+    # a misspelling, and the check still says so.
+    signs=((r"(?<![א-ת])([א-ת]{2,}[ךםןףץ])(?!י|נית(?![א-ת]))(?=[א-ת]{3})", r"\1 "),),
     abbreviation=r"(?<![א-ת\"״”])[א-ת]{1,8}[\"״”][א-ת](?![א-ת\"״”])", glued="ושהבכלמ",
     everyday=frozenset('הנ"ל נ"ל כנ"ל צה"ל בע"מ מצ"ב המצ"ב רצ"ב עפ"י ע"פ ע"ש ע"י ע"ג הח"מ האו"ם או"ם הקב"ה '
                        'לפנה"ס ת"א ק"ג ש"ח ד"ר עו"ד ארה"ב'.split()),
