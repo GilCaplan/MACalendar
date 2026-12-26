@@ -257,6 +257,7 @@ class UpdateEventIntent(BaseIntent):
     length_minutes: int | None = None     # an hour long
     whole_series: bool = False            # "move ALL yoga": every one from today on (Q98)
     within: tuple[str, str] | None = None  # "move yoga THIS WEEK to 8pm": its days, first and last
+    either_half: bool = False             # "move it to 8": morning or evening not said, the event's own hour decides
 
     @model_validator(mode="after")
     def require_title_or_time(self) -> "UpdateEventIntent":

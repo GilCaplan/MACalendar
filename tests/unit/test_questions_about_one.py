@@ -148,3 +148,50 @@ def test_this_or_that_is_a_question(ask):
 def test_asked_for_in_other_words(said, read):
     from assistant.engine.ingest.repair import repair_command_frames
     assert repair_command_frames(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("what's my day like on sunday", "what do I have on sunday"), ("tell me about tuesday", "what do I have on tuesday"),
+    ("where do i need to be on tuesday morning", "what do I have on tuesday morning"), ("tell me about the kickoff", "tell me about the kickoff"),
+    ("which day is the quarterly planning", "when is the quarterly planning"), ("is the piano lesson still on", "when is the piano lesson"),
+    ("am i free for lunch on wednesday", "am i free at 1pm on wednesday"), ("start the kickoff at 4 instead", "move the kickoff to 4"),
+    ("start the laundry at 4", "start the laundry at 4"), ("new list called camping", "create a new list called camping"),
+    ("write down that the wifi code is 4471", "add a task: the wifi code is 4471"), ("make a list for work", "make a list for work")])
+def test_the_day_named_is_the_day_answered(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read
+
+
+def test_every_morning_but_one_and_one_day_or_another(ask):
+    assert "weekly event 'run'" in ask("run every morning at 6 except saturday")
+    assert "I need one day" in ask("coffee with sam on tuesday or wednesday")
+
+
+@pytest.mark.parametrize("said, read", [
+    ("lunch with maya on sunday, actually make it monday", "lunch with maya on monday"),
+    ("i have a meeting at 10 tomorrow no sorry 11", "i have a meeting at 11 tomorrow"),
+    ("meet dana at 5, no wait, 6", "meet dana at 6"), ("tell sam sorry on monday", "tell sam sorry on monday")])
+def test_what_was_said_last_counts(said, read):
+    from assistant.intent.cleanup import strip_spoken_noise
+    assert strip_spoken_noise(said) == read
+
+
+@pytest.mark.parametrize("said, read", [
+    ("cancel physio and book a massage on monday at 3 instead", "cancel physio and book a massage on monday at 3"),
+    ("can we do lunch at 2 instead", "move lunch to 2"), ("the flight is delayed by two hours", "push the flight back by two hours"),
+    ("the flight leaves at 8 now", "move the flight to 8")])
+def test_instead_and_delays(said, read):
+    from assistant.engine.ingest.repair import repair_command_frames
+    assert repair_command_frames(said) == read
+
+
+def test_seven_or_eight_stays_in_the_half_of_the_day_the_event_is_in(ask, fresh_calendar):
+    """Q28: a bare 7 or 8 is the evening only when nothing settles it."""
+    fresh_calendar.create_event_from_dict({"title": "Flight", "date": "2026-12-29", "start_time": "07:15", "end_time": "11:40"})
+    start = lambda name: next(e["start_time"] for e in fresh_calendar.get_events_for_week(dt.date(2026, 12, 27)) if e["title"] == name)
+    ask("move the flight to 8")
+    assert start("Flight") == "08:00"
+    ask("move the flight to 8pm")
+    assert start("Flight") == "20:00"
+    ask("move piano to 7")
+    assert start("Piano lesson") == "19:00"

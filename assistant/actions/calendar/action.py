@@ -182,6 +182,9 @@ class UpdateEventAction(BaseAction):
         if intent.new_title:      updates["title"] = intent.new_title
         if intent.new_date:       updates["date"] = intent.new_date
         if intent.new_start_time: updates["start_time"] = intent.new_start_time
+        if intent.either_half and event["start_time"] < "12:00" and (intent.new_start_time or "") >= "12:00":
+            # a flight at 7:15 "leaves at 8 now" went to 8 in the evening (2026-12-26)
+            updates["start_time"] = f"{int(intent.new_start_time[:2]) - 12:02d}{intent.new_start_time[2:]}"
         if intent.new_end_time:   updates["end_time"] = intent.new_end_time
         if intent.new_location:   updates["location"] = intent.new_location
         if intent.new_description: updates["description"] = intent.new_description

@@ -87,13 +87,15 @@ _WORD_SWAP_CORRECTION = re.compile(
 
 #: A day or an hour SAID AGAIN: "wednesday no wait thursday at 4" kept "no wait" in the
 #: name, and with commas the clause rule below took the name away (2026-12-26).
-_AGAIN = r"(?:\s*,)?\s+(?:no\s+wait|wait\s+no|wait|actually|sorry|i\s+mean(?:t)?|or\s+rather|rather|make\s+that|scratch\s+that)(?:\s*,)?\s+"
+_AGAIN = (r"(?:\s*,)?\s+(?:(?:no\s+wait|wait\s+no|no\s+sorry|sorry\s+no|no\s+actually|wait|actually|sorry|i\s+mean(?:t)?|or\s+rather|rather|make\s+that|scratch\s+that)(?:\s*,)?\s+){1,2}"
+          r"(?:(?:let['\u2019]?s\s+)?make\s+(?:it|that)\s+)?")
 _ONE_DAY = r"(?:(?:next|this)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)"
 _ONE_HOUR = r"\d{1,2}(?::\d\d)?(?:\s?[ap]\.?m\b\.?)?"
 _SAID_AGAIN = (
     (re.compile(rf"\b(?:(?:on|for)\s+)?{_ONE_DAY}{_AGAIN}(?:(?:on|for)\s+)?({_ONE_DAY})\b", re.I),
      lambda m: m[1] if m[1].lower() in ("today", "tonight", "tomorrow") else f"on {m[1]}"),
     (re.compile(rf"\bat\s+{_ONE_HOUR}{_AGAIN}(?:at\s+)?({_ONE_HOUR})(?=\s*(?:$|[,.;!]|(?:on|in|with|for)\b|{_ONE_DAY}\b))", re.I), r"at \1"),
+    (re.compile(rf"\bat\s+{_ONE_HOUR}(\s+(?:on\s+)?{_ONE_DAY}){_AGAIN}(?:at\s+)?({_ONE_HOUR})(?=\s*(?:$|[,.;!]|(?:in|with|for)\b))", re.I), r"at \2\1"),
     (re.compile(r"\b[a-z]+,?\s+(?:no\s+wait|wait\s+no|scratch\s+that),?\s+([a-z]+)(?=[\s.!]*$)", re.I), r"\1"))
 
 #: A STUTTER: the same word twice in a row, which Whisper writes down

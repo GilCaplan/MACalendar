@@ -204,6 +204,20 @@ _FRAME_REPAIRS = [
     (re.compile(r"^(\s*(?:sorry[\s,]+)?i\s+)(?:won['\u2019]?t|will\s+not)\s+(?:be\s+able\s+to\s+)?make\s+(?:it\s+to\s+)(?=\S)", re.I), r"\1can't make "),
     # "add three things to my list: milk, bread and eggs" was one to-do of that name
     (re.compile(r"^\s*(add|put)\s+(?:(?:some|a\s+few|these|the\s+following|two|three|four|five|six|\d)\s+)?(?:things|items|tasks|to-?\s?dos)\s+(to|on|in)\s+((?:my|the)\s+(?:[\w-]+\s+){0,2}list)\s*[:,]\s*(\S.*?)[\s.]*$", re.I), r"\1 \4 \2 \3"),
+    # each was answered with today, whatever day was named (2026-12-26)
+    (re.compile(rf"^\s*(?:(?:how(?:'s|\s+is|\s+does|\s+will)|what(?:'s|\s+is|\s+does|\s+will))\s+my\s+day\s+(?:be\s+)?(?:look(?:ing)?(?:\s+like)?|like)|tell\s+me\s+about(?:\s+my)?|where\s+(?:do|will)\s+i\s+(?:need|have)\s+to\s+be)\s+((?:on\s+)?{_A_DAY}(?:\s+(?:morning|afternoon|evening|night))?)[\s?.!]*$", re.I),
+     lambda m: "what do I have " + (m[1] if re.match(r"on\b|today|tonight|tomorrow", m[1], re.I) else f"on {m[1]}")),
+    (re.compile(r"^\s*(?:on\s+)?which\s+(?:day|date)\s+is\s+(?=(?:the|my|our)\s+\S)", re.I), "when is "),
+    (re.compile(r"^\s*is\s+((?:the\s+|my\s+|our\s+)?(?!(?:it|that|this|there)\b)\S+(?:\s+\S+){0,3}?)\s+still\s+(?:on|happening|going\s+ahead)[\s?.!]*$", re.I), r"when is \1"),
+    (re.compile(rf"^\s*((?:am\s+i|are\s+we)\s+(?:free|available))\s+for\s+(lunch|dinner)\s+(?=(?:on\s+)?{_A_DAY}[\s?.!]*$)", re.I), lambda m: f"{m[1]} at {'1pm' if m[2].lower() == 'lunch' else '7pm'} "),
+    (re.compile(r"^\s*start\s+((?:the|my|our)\s+\S+(?:\s+\S+){0,3}?)\s+at\s+(\d[\d:]*(?:\s?[ap]m)?)\s+instead[\s.!]*$", re.I), r"move \1 to \2"),
+    (re.compile(r"^\s*(?:please\s+)?(?:make\s+(?:me\s+)?(?:a\s+)?|start\s+a\s+)?(?:new\s+)?list\s+(?=(?:called|named)\s+\S)", re.I), "create a new list "),
+    # "instead" was kept in the name, and a delay changed nothing
+    (re.compile(r"^(\s*(?:please\s+)?(?:cancel|delete|remove|drop|skip)\b.*?\band\s+(?:then\s+)?(?:book|set\s+up|add|schedule|plan|make)\b.*?)\s+instead[\s.!]*$", re.I), r"\1"),
+    (re.compile(r"^\s*(?:can|could|shall)\s+we\s+(?:do|have|make)\s+((?:the\s+|my\s+)?\S+(?:\s+\S+){0,3}?)\s+(?:at|on)\s+(\d[\d:]*(?:\s?[ap]m)?|(?:next\s+)?\w+day|tomorrow)\s+instead[\s?.!]*$", re.I), r"move \1 to \2"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,3}}?)\s+(?:is|has\s+been|got|was)\s+(?:delayed|pushed\s+back|put\s+back)\s+(?:by\s+)?({_AMOUNT})[\s.!]*$", re.I), r"push \1 back by \2"),
+    (re.compile(rf"^\s*(?!{_ASKS})(\S+(?:\s+\S+){{0,3}}?)\s+(?:starts|begins|leaves|departs)\s+at\s+(\d[\d:]*(?:\s?[ap]m)?)\s+now[\s.!]*$", re.I), r"move \1 to \2"),
+    (re.compile(r"^\s*(?:please\s+)?write\s+down\s+that\s+(?!i\b|we\b)(?=[^,;]*$)", re.I), "add a task: "),
     # "how does my week look" was answered with today's to-dos (2026-12-26)
     (re.compile(r"^\s*(?:(?:so|and|ok(?:ay)?)[\s,]+)?(?:how(?:'s|\s+is|\s+does|\s+do)|what\s+does)\s+(?:my\s+|the\s+)?(?P<d>week|month|weekend|(?:next|this)\s+(?:week|month|weekend)|(?:sun|mon|tues|wednes|thurs|fri|satur)day|tomorrow)\s+(?:look(?:ing)?|shaping\s+up)(?:\s+like)?[\s?.!]*$", re.I),
      lambda m: "what do I have " + (f"this {m['d']}" if m["d"].lower() in ("week", "month", "weekend") else f"on {m['d']}" if m["d"].lower().endswith("day") else m["d"])),
@@ -355,6 +369,9 @@ _BUT_DAYS = re.compile(r"\s*,?\s*\b(?:except|but\s+not|apart\s+from|other\s+than
 def _days_but(text: str) -> str:
     """"yoga every day except friday" is weekly on the other six: it was a daily
     series called "yoga except", friday included (2026-12-26)."""
+    if _BUT_DAYS.search(text):                      # "every morning at 6 except saturday"
+        text = re.sub(r"\b(?:every|each)\s+(morning|evening|night)\s+at\s+(\d{1,2}(?::\d\d)?)(?!\s*[ap]\.?m|:|\d)",
+                      lambda e: f"every day at {e[2]}{'am' if e[1].lower() == 'morning' else 'pm'}", text, flags=re.I)
     m, every = _BUT_DAYS.search(text), re.search(r"\b(?:every\s*day|each\s+day|daily)\b", text, re.I)
     if not (m and every):
         return text
