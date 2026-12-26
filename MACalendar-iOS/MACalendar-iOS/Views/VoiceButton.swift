@@ -949,7 +949,7 @@ struct VoiceButton: View {
         // (2026-12-26: two events it could not find were deleted).
         let differed = r.offline?.verdict == "changed"
             || (phone.changed && (r.committed ?? []).isEmpty)
-            || (!phone.changed && !r.refresh.isEmpty)
+            || (!phone.changed && r.actions.contains { !$0.hasPrefix("query") && $0 != "clarify" })
         let line = "\(Hub.The) corrected it: " + r.message
         if settings.showThinking {
             steps.append(TraceStep(stage: "verify", title: differed ? "\(Hub.The) corrected it" : "\(Hub.The) agrees",
