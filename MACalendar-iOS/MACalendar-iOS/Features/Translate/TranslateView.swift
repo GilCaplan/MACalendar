@@ -42,6 +42,7 @@ struct TranslateView: View {
                     ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .onChange(of: mode) { _ in if !away { message = "" } }        // it was about the other one
                 choices
                 if mode == .document {
                     documents

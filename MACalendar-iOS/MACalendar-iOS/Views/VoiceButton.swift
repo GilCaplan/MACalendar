@@ -266,10 +266,12 @@ struct VoiceButton: View {
     private func hintCard(_ h: ReplyHint) -> some View {
         Button { dismissHint() } label: {
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "lightbulb.fill").foregroundColor(.yellow)
+                if h.code != "answer" { Image(systemName: "lightbulb.fill").foregroundColor(.yellow) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(h.headline).font(.caption.weight(.semibold))
-                    Text(h.body).font(.caption2).foregroundColor(.secondary)
+                    if !h.headline.isEmpty { Text(h.headline).font(.caption.weight(.semibold)) }
+                    Text(h.body).font(h.code == "answer" ? .caption : .caption2)
+                        .foregroundColor(h.code == "answer" ? .primary : .secondary)
+                        .lineLimit(10)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Image(systemName: "xmark").font(.caption2).foregroundColor(.secondary)
@@ -282,9 +284,12 @@ struct VoiceButton: View {
             .shadow(radius: 2)
         }
         .buttonStyle(.plain)
-        .offset(y: -104)
+        // its bottom just over the chip, whatever its height: an answer can be ten lines
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: 0, alignment: .bottom)
+        .offset(y: -48)
         .transition(.opacity.combined(with: .move(edge: .bottom)))
-        .accessibilityLabel("Tip: \(h.headline). \(h.body)")
+        .accessibilityLabel(h.code == "answer" ? h.body : "Tip: \(h.headline). \(h.body)")
     }
 
     private func showHint(_ h: ReplyHint) {
@@ -1144,6 +1149,9 @@ struct VoiceButton: View {
             while player.isSpeaking {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
+        } else if !response.message.isEmpty && hint == nil {
+            // not read out: an answer was only to be found behind "Show what it did"
+            showHint(ReplyHint(code: "answer", headline: "", body: response.message))
         }
         status = .idle
     }
