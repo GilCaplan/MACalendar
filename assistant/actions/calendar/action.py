@@ -543,7 +543,7 @@ def _how_many(n: int) -> str:
 def _another_one(db, event: dict, intent) -> str:
     """Said when a second event has the same name and no day or hour was said to
     tell them apart: the nearest one was taken (Gil, 2026-12-25). A series is one."""
-    if intent.match_date or intent.match_start_time or (intent.match_title or "").lower() in _ANAPHORS:
+    if intent.match_date or intent.match_start_time or context_memory.meant or (intent.match_title or "").lower() in _ANAPHORS:
         return ""
     today = _clock.today().isoformat()
     other = [e for e in db.events_nearest(today)
@@ -613,6 +613,11 @@ def _find_event(db, match_title: str, match_date: str | None, match_start_time: 
             return db.get_event(context_memory.last_event_id)
         else:
             return None
+
+    if context_memory.meant and context_memory.meant[0] == "event":
+        row = db.get_event(context_memory.meant[1])
+        if context_memory.is_meant("event", row, match_title):
+            return row
 
     today = _clock.today().isoformat()
 

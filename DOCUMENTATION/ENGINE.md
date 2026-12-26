@@ -140,7 +140,8 @@ Reads `raw_text`; writes `text`, `corrections`, `needs_edit`, `ignored`.
 Stop-word strip → spoken-noise cleanup (`intent/cleanup.strip_spoken_noise`)
 → command-frame and misspelled-command-word repair (`repair_command_frames`) →
 trivial-transcript filter (a false start is ignored AND not remembered) →
-`apply_vocab` (confident fixes, phonetic matching) → the
+`apply_vocab` (confident fixes, phonetic matching) → `follow_up.name_it` ("it" is
+the last thing touched, by name, for ten minutes) → the
 confidence gate: doubtful words with `engine.confirm_transcript` on and a
 client that declared `supports_edit` become a `needs_edit` response — the
 client shows an editor and resubmits with `edited_from`. A changed word is

@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import re
 
+from assistant.engine.ingest.follow_up import name_it
 from assistant.engine.state import EngineState
 
 logger = logging.getLogger(__name__)
@@ -546,6 +547,7 @@ def run(state: EngineState, cfg) -> EngineState:
         return state
 
     text, vocab_fixes = apply_vocab(text, source=state.source)
+    text = name_it(text)
     state.text = text
     state.corrections = [c.to_dict() for c in vocab_fixes]
 
