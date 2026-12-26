@@ -129,6 +129,16 @@ _FRAME_REPAIRS = [
                 r"(\S+(?:\s+\S+){0,4}?)\s*\??\s*$", re.I), r"when is \1"),
     (re.compile(r"\bis\s+(?:now\s+)?at\s+(\d[\d:]*(?:\s?[ap]m)?),?\s+(?:and\s+)?(?:not|instead\s+of|rather\s+than)\s+(?:at\s+)?"
                 r"\d[\d:]*(?:\s?[ap]m)?\s*[.!]?\s*$", re.I), r"is now at \1"),
+    # A chore whose verb also deletes: "drop off the car on monday" looked for an
+    # event called "car" to delete (2026-12-26). "Drop milk off my list" does mean delete.
+    (re.compile(r"^\s*(?:please\s+)?(?:(drop|clear|clean)\s+(off|out)\s+(?!of\b|(?:my|the)\s+(?:calendar|schedule|diary|list|day|week)\b|everything\b)"
+                r"|(drop)\s+(?=(?:(?!to\b|from\b|and\b)\S+\s+){1,4}?off\s+(?:at|to|with|on|tomorrow|today|this|next)\b))(?=\S)", re.I),
+     lambda m: f"remind me to {(m[1] or m[3]).lower()} " + (f"{m[2].lower()} " if m[2] else "")),
+    (re.compile(r"^\s*(please\s+)?call\s+off\s+(?=\S)", re.I), r"\1cancel "),
+    (re.compile(rf"^\s*(?:i'?m|i\s+am|we'?re|we\s+are)\s+(seeing|visiting)\s+(?=\S.*\b{_A_DAY}\b)", re.I), r"add \1 "),
+    (re.compile(rf"^\s*(?:i'?m|i\s+am|we'?re|we\s+are)\s+meeting\s+(?:with\s+)?(?!to\b|at\b)(?=\S.*\b{_A_DAY}\b)", re.I), "add meeting with "),
+    (re.compile(r"^\s*how\s+busy\s+(?:am\s+i|are\s+we|is|does)\s+(?=(?:on\s+)?(?:the\s+)?(?:this|next|to|mon|tue|wed|thu|fri|sat|sun)[a-z]*)", re.I), "what do i have "),
+    (re.compile(r"^\s*how\s+long\s+(?:is\s+it\s+)?(?:un)?till?\s+(?=\S)", re.I), "how many days until "),
     # Two ways of saying "through". The "and" was read as a second ask, and
     # "yoga every sunday up to and including february 1" booked a series called
     # "including" that STARTED on february 1 (2026-12-24).

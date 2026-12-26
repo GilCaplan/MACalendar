@@ -650,9 +650,16 @@ _CANNOT = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
      r"(?!.*\b(?:tasks?|to-?dos?|lists?|reminders?)\b)", "I delete one event at a time. Say which one")))
 
 
+#: the same for something new: a to-do called "timer", or one due the day before today
+_CANNOT_ADD = tuple((re.compile(_PLEASE + p, re.I), why) for p, why in (
+    (r"(?:set|start)\s+(?:a|an|the)\s+(?:\S+\s+){0,3}?timer\b(?:\s+(?:for|of)\s+[^,.;]*)?[.!]?\s*$", "I can't start a timer by voice. Use MACTimer"),
+    (r"remind\s+me\s+(?:(?:the|a|an|one|two|three|four|\d+)\s+)?(?:hours?|days?|nights?|evening|morning|weeks?)\s+before\s+(?:the|my|our)\s+\S.*?\s+to\s+\S",
+     "I can't count back from an event yet. Say the day to remind you")))
+
+
 def _rule_more_than_one_change(state, item, action: str, only: bool) -> bool:
     text = (state.text if only else item.text) or ""
-    why = next((w for p, w in _CANNOT if p.search(text)), None)
+    why = next((w for p, w in (_CANNOT_ADD if action.startswith("create_") else _CANNOT) if p.search(text)), None)
     if why is None:
         return False
     state.add_fix("validate", "more_than_one_change", action, "", note=why)
@@ -684,7 +691,7 @@ def _rule_question_mutates_nothing(state, cfg, pairs) -> None:
     for item, action, intent in pairs:
         if item.intent is None or not action:
             continue
-        if not action.startswith("create_") and _rule_more_than_one_change(state, item, action, len(pairs) == 1):
+        if _rule_more_than_one_change(state, item, action, len(pairs) == 1):
             continue
         if not action.startswith(("update_", "delete_", "complete_")):
             continue

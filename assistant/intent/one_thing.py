@@ -25,6 +25,7 @@ _SHAPES = tuple((re.compile(p, re.I), about) for p, about in (
     (rf"^how\s+long(?:{_IS}|\s+(?:does|will)\s+){_NAME}(?:\s+(?:last|take|be))?{_END}", "length"),
     (rf"^who(?:{_IS}|\s+)(?:coming\s+to|going\s+to|invited\s+to|joining|attending|at|in)\s+{_NAME}{_END}", "who"),
     (rf"^how\s+many\s+times\s+(?:do\s+i\s+have|am\s+i\s+(?:doing|at|going\s+to))\s+{_NAME}{_END}", "count"),
+    (rf"^how\s+(?:long|many\s+(?:days|hours|weeks))\s+(?:is\s+(?:it\s+)?|are\s+(?:there\s+)?|do\s+i\s+have\s+)?(?:left\s+)?(?:un)?till?\s+{_NAME}{_END}", "when"),
     (rf"^when\s+(?:am|are|will|do)\s+(?:i|we)\s+(?:seeing|meeting|see|meet)(?:\s+with)?\s+(?:next\s+)?{_NAME}(?:\s+next)?{_END}", "when"),
     (rf"^when\s+did\s+(?:i|we)\s+last\s+(?:see|meet)(?:\s+with)?\s+{_NAME}{_END}", "last"),
     (rf"^(?:do\s+(?:i|we)\s+have|have\s+i\s+got|is\s+there|are\s+there)\s+(?:anything|something|any\s+plans|plans|any\s+meetings?|any\s+events?)\s+with\s+{_NAME}{_END}", "any"),

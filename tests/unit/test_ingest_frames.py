@@ -64,3 +64,23 @@ def test_note_to_self_mid_sentence_is_left_alone(said):
 def test_done_is_peeled_only_when_it_is_not_the_completion(said, kept):
     from assistant.engine.ingest.repair import strip_stop_keyword
     assert strip_stop_keyword(said) == kept
+
+
+# --- a chore whose verb also deletes, and other plain ways of saying it (2026-12-26) ---
+
+@pytest.mark.parametrize("said, read", [
+    ("drop off the car on monday", "remind me to drop off the car on monday"),       # looked for an event to delete
+    ("drop the parcel off at the post office", "remind me to drop the parcel off at the post office"),
+    ("clean out the garage on sunday", "remind me to clean out the garage on sunday"),
+    ("call off yoga on sunday", "cancel yoga on sunday"),
+    ("i'm seeing Dana on sunday at 3", "add seeing Dana on sunday at 3"),
+    ("i'm meeting Riley on sunday at 3", "add meeting with Riley on sunday at 3"),
+    ("how busy am i on sunday", "what do i have on sunday"),
+    ("how long until piano", "how many days until piano"),
+    ("drop milk off my list", "drop milk off my list"),                              # these do delete
+    ("clear out my calendar on sunday", "clear out my calendar on sunday"),
+    ("drop yoga on sunday", "drop yoga on sunday"),
+    ("i'm seeing double", "i'm seeing double"),
+])
+def test_a_plain_way_of_saying_it(said, read):
+    assert repair_command_frames(said) == read

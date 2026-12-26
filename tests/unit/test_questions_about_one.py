@@ -54,6 +54,7 @@ def ask(fresh_calendar, registry_with_real_actions, monkeypatch):
     ("who am I meeting tomorrow", "You have one event tomorrow: Packing at 8:30 PM."),
     ("what's the date on tuesday", "Tuesday, 29 December 2026."),
     ("what day of the week is march 3rd", "Wednesday, 3 March 2027."),
+    ("how long until piano", "Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
     ("when am I seeing piano", "Piano lesson is on Sunday, Dec 27, 2026, at 4 PM."),
     ("do I have anything with priya", "No, there's no priya on your calendar.")])
 def test_what_was_asked_is_answered(ask, words, answer):
