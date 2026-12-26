@@ -90,6 +90,7 @@ _A_DAY = r"(?:(?:next|this)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|to
 #: how a question or a command opens: these are not somebody telling us news
 _ASKS = (r"(?:is|was|has|are|if|why|when|what|who|which|did|does|do|can|could|will|i|we|it|he|she|they|you|"
          r"add|remind|note|tell|say|write|book|schedule|create|make|set|put|change|update|mark|show|check|move|cancel|delete)\b")
+_AN_HOUR = r"(?:(?:a\s+)?quarter|ten|five|twenty|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)"
 _FRAME_REPAIRS = [
     (re.compile(r"\b(?:rewind|remine|rewined|reminde)\s+(?:me|mee|mi|mitt|meet)\s+to\b"
                 r"(?!\s+(?:the|a|an|my|that|this|it|here|there)\b)", re.I),
@@ -114,7 +115,7 @@ _FRAME_REPAIRS = [
     # (2026-12-26). Only right after a day, and only when nothing counted follows.
     (re.compile(r"(?<!from )\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|today|tonight|tomorrow)\s+"
                 r"(\d{1,2}(?::\d\d)?)\s*(?:to|till|until|-|\u2013)\s*(\d{1,2}(?::\d\d)?)(\s*[ap]\.?m\b\.?)?"
-                r"(?=\s*(?:$|[,.;?!]|(?:at|in|with|for|and|on|every)\b))", re.I), r"\1 from \2 to \3\4"),
+                r"(?=\s*(?:$|[,.;?!]|(?:at|in|with|for|and|then|on|every)\b))", re.I), r"\1 from \2 to \3\4"),
     # A change told as news. "yoga moved to 7" looked for an event called "moved
     # to 7", "yoga is cancelled" said nothing back, and "the meeting is at 11 not
     # 10" booked an event called "not 10" (2026-12-26). A question keeps its words.
@@ -139,6 +140,16 @@ _FRAME_REPAIRS = [
     (re.compile(rf"^\s*(?:i'?m|i\s+am|we'?re|we\s+are)\s+meeting\s+(?:with\s+)?(?!to\b|at\b)(?=\S.*\b{_A_DAY}\b)", re.I), "add meeting with "),
     (re.compile(r"^\s*how\s+busy\s+(?:am\s+i|are\s+we|is|does)\s+(?=(?:on\s+)?(?:the\s+)?(?:this|next|to|mon|tue|wed|thu|fri|sat|sun)[a-z]*)", re.I), "what do i have "),
     (re.compile(r"^\s*how\s+long\s+(?:is\s+it\s+)?(?:un)?till?\s+(?=\S)", re.I), "how many days until "),
+    # One thing with commas in it: "lunch on sunday, 1pm, with Dana, at Cafe Noir" was
+    # booked twice, the second called "with Dana" (2026-12-26).
+    (re.compile(rf"(?<=\S),\s+(?=(?:with\s+(?!the\s+following\b)|at\s+(?!\d|noon\b|mid|night\b|least\b|the\s+(?:end|same|moment|latest)\b|{_AN_HOUR}\b))[^,.;?!]+(?:$|[,.;?!]))", re.I), " "),
+    (re.compile(rf"\b({_A_DAY}),\s+(?=\d{{1,2}}(?::\d\d)?\s*[ap]\.?m\b\.?\s*(?:,\s+)?(?:with|at)\b)", re.I), r"\1 at "),
+    # "a meeting at 10, another one at 12": another what
+    (re.compile(r"\b(an?)\s+((?!lot\b|few\b|bit\b)[a-z]+(?:\s+[a-z]+)?)(\s+(?:at|from)\s+[^,.;?!]{1,24}?)(\s*,?\s+(?:and\s+)?(?:then\s+)?)another(?:\s+one)?(?=\s+(?:at|from|on)\s)", re.I), r"\1 \2\3\4\1 \2"),
+    (re.compile(r"\b(and|then)\s+drop\s+(them|it|him|her)\s+(?:off\s+)?at\s+(?!\d)(?=\S)", re.I), r"\1 take \2 to "),
+    # News of somebody coming, or of something due, is asking to have it down.
+    (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,3}}?)\s+(?:is|are)\s+(coming|visiting|arriving)\s+(?:over\s+|round\s+)?(?=.*\b{_A_DAY}\b)", re.I), r"add \1 \2 "),
+    (re.compile(rf"^\s*(?!{_ASKS})((?:the\s+|my\s+|our\s+)?\S+(?:\s+\S+){{0,4}}?)\s+(?:is|are)\s+due\s+((?:on\s+|by\s+)?(?:{_A_DAY}|(?:the\s+)?\d{{1,2}}(?:st|nd|rd|th)(?:\s+of\s+[a-z]+)?|[a-z]{{3,9}}\s+\d{{1,2}}(?:st|nd|rd|th)?))\s*[.!]?\s*$", re.I), r"add \1 to my to-do list due \2"),
     # Asking not to forget is asking to be reminded: the asking stayed in the
     # name, "don't let me forget to pay the rent" (2026-12-26).
     (re.compile(r"^\s*(?:please\s+)?(?:(?:don['\u2019]?t|do\s+not)\s+(?:let\s+me\s+)?forget|(?:i|we)\s+(?:must\s*n['\u2019]?t|must\s+not|can['\u2019]?t|cannot|shouldn['\u2019]?t|better\s+not)\s+forget)\s+to\s+(?=\S)", re.I), "remind me to "),
@@ -338,6 +349,17 @@ def _weeks_on(text: str) -> str:
     return _WEEKS_ON.sub(day, text)
 
 
+def _that_day(text: str) -> str:
+    """"Book the dentist sunday at 9 and tell me what else I have that day": sunday,
+    the one day said before it. It was read as today (2026-12-26)."""
+    m = re.search(r"\b(?:on\s+)?(?:that|the\s+same)\s+day\b", text, re.I)
+    named = re.findall(rf"\b{_A_DAY}\b", text[:m.start()], re.I) if m else []
+    if len({d.lower() for d in named}) != 1:
+        return text
+    day = named[0].lower()
+    return text[:m.start()] + ("on " if day.endswith("day") and day != "today" else "") + named[0] + text[m.end():]
+
+
 def repair_command_frames(text: str) -> str:
     """Put a misheard command frame back. Generic, deterministic, no vocabulary."""
     out = text or ""
@@ -355,7 +377,7 @@ def repair_command_frames(text: str) -> str:
     # "pop the dentist in the diary": an adding verb no reader knew, kept in the name
     out = re.sub(r"^\s*((?:can|could)\s+you\s+|please\s+)?(?:pop|stick|bung|slot|chuck)\s+(?=\S.*?\s(?:in|on)(?:to)?\s+(?:my|the)\s+(?:diary|calendar)\b)",
                  lambda m: f"{m[1] or ''}put ", out, flags=re.I)
-    return _told_done(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out))))))
+    return _told_done(_that_day(_say_from(_spell_days_out(_days_but(_weeks_on(repair_day_words(out)))))))
 
 
 def _peel_stop_keywords(transcript: str, extra_phrases: list[str] | None = None) -> str:

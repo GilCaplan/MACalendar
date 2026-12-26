@@ -795,6 +795,11 @@ _BACK_REFERENCE = re.compile(
     r"\s+(?:it|that|this|them)\b", re.I)
 
 
+#: ...but taking them somewhere at an hour of its own is another thing to do: "pick up
+#: the kids at 4 and drop them at grandma's at 5" lost its second half (2026-12-26)
+_CARRIED_ON = re.compile(r"^(?:(?:so|and|then|just|please)\s+)*(?:take|drop)\s+(?:it|that|this|them)\s+(?:off\s+|back\s+|over\s+|round\s+)?(?:to|at)\s+"
+                         r"(?!(?:my|the)\s+(?:list|calendar|schedule|to-?\s?dos?)\b).*\b(?:at|by)\s+\d", re.I)
+
 #: A statement then "put it on the calendar": "<day> is the big game, put it on
 #: the calendar" / "the big game is <day>, add it to my calendar". The rejoin
 #: makes it ONE ask (above); its TITLE is the statement's subject, not the
@@ -825,7 +830,7 @@ def _rejoin_back_references(text: str, pieces: list[str]) -> list[str]:
     out: list[str] = []
     at: list[tuple[int, int]] = []
     for piece, (s, e) in zip(pieces, spans):
-        if out and _BACK_REFERENCE.match(piece.strip()) and e > s and at[-1][1] > at[-1][0]:
+        if out and _BACK_REFERENCE.match(piece.strip()) and not _CARRIED_ON.match(piece.strip()) and e > s and at[-1][1] > at[-1][0]:
             ps = at[-1][0]
             out[-1], at[-1] = text[ps:e], (ps, e)
         else:
@@ -1508,6 +1513,10 @@ def _expand_enumerations(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
         # time AS SPOKEN rather than as punctuated.
         lead = re.match(r"(at|on|from|by|for)\s+", parts[0], re.I)
         prep = lead.group(1) + " " if lead else ""
+        # "three meetings at 9, 11 and 2": each of the three is a meeting
+        action = re.sub(rf"\b(?:{len(parts)}|{_HOURWORD.split('|')[len(parts) - 1] if len(parts) <= 12 else len(parts)})\s+(\w{{3,}}?)(?:(?<=ss|sh|ch)es|s)\b", r"\1", action, count=1, flags=re.I)
+        # and "meetings on monday at 11" alone asks what is on
+        action = re.sub(r"\b(meeting|call|lesson|session|appointment|interview|class)(?:es|s)$", r"\1", action, flags=re.I)
         for part in parts:
             if prep and not re.match(r"(at|on|from|by|for)\s+", part, re.I):
                 part = prep + part
